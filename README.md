@@ -9,10 +9,13 @@ A browser PWA: speak a question or look at a block of text, and get a short answ
 - **What am I watching:** a heatmap of where your gaze has been, plus a live list of which blocks got the most eye time.
 - **Am I making sense?:** after you speak, it shows words, possible filler words, sentence length and pace, then asks the model for a /10 clarity score, the top fixes and a tighter version that only uses ideas you actually said.
 
+- **Phone mirror:** click "Pair phone", scan the QR code with your phone, and the phone shows a small map of the laptop screen with your gaze dot, a fading trail, and the block you're looking at highlighted. Gaze goes laptop to phone over WebRTC; PeerJS's free public broker only helps them find each other. One phone at a time. Try it without a camera with "mouse as gaze".
+
 ## Run and test
 
 ```bash
 npm test                      # logic + API tests (no network, model stubbed)
+# pairing test: npm i peer; node tests/peer_broker.js; node tests/serve_dev.js; python3 tests/e2e_pairing.py
 node tests/serve_dev.js       # local server on :8765 with a stubbed model
 ```
 
@@ -28,6 +31,9 @@ Deploy: import the repo in Vercel, add the env var `GROQ_API_KEY`, deploy. Camer
 - Answers can be wrong. Check anything important.
 - The camera preview and the red "mic listening" pill are always visible by design.
 - Use it where AI help is allowed. Many interviews, exams and proctored tests prohibit it.
+
+- Pairing uses PeerJS's free public broker (0.peerjs.com) and a Google STUN server. Both are third-party services with no uptime guarantee. On very strict networks (some offices) a direct connection can fail; the fix is a TURN server, which this app doesn't include.
+- The phone only shows block outlines and the first 40 characters of each block, not the full laptop screen.
 
 ## Licenses
 

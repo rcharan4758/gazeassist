@@ -1,5 +1,6 @@
 (() => {
   const $ = s => document.querySelector(s);
+  if (GaSync.pairCode) { document.body.classList.add('viewer-mode'); GaSync.viewer(GaSync.pairCode); return; }
   const { isQuestion, smooth, DwellTracker, speechStats } = GazeLogic;
   const state = { listening: false, gaze: false, calibrated: false, points: [], busy: false, lastAsked: new Map() };
   const dwell = new DwellTracker({ dwellMs: 1200, graceMs: 300 });
@@ -111,7 +112,10 @@
 
   function onGaze(data) {
     if (!data || document.getElementById('cal').style.display === 'block') return;
-    state.points.push({ x: data.x, y: data.y }); if (state.points.length > 40) state.points.shift();
+    handlePoint(data.x, data.y);
+  }
+  function handlePoint(x, y) {
+    state.points.push({ x, y }); if (state.points.length > 40) state.points.shift();
     const p = smooth(state.points, 8); if (!p) return;
     const dot = $('#dot'); dot.style.display = 'block'; dot.style.left = p.x + 'px'; dot.style.top = p.y + 'px';
     const hit = document.elementFromPoint(p.x, p.y);
@@ -123,7 +127,39 @@
     document.querySelectorAll('.block.gz').forEach(b => { if (b !== blk) { b.classList.remove('gz'); b.querySelector('.bar').style.width = '0'; } });
     if (blk) { blk.classList.add('gz'); blk.querySelector('.bar').style.width = (r.progress * 100) + '%'; }
     if (r.fire && blk && $('#autoG').checked) ask(blk.querySelector('p').textContent, blk);
+    if (link) link.sendGaze({ x: +(p.x / innerWidth).toFixed(4), y: +(p.y / innerHeight).toFixed(4), b: blk ? blk.dataset.block : null, p: +r.progress.toFixed(2) });
   }
+  addEventListener('mousemove', e => { if ($('#mouseG').checked) handlePoint(e.clientX, e.clientY); });
+
+  // ---------- phone mirror ----------
+  let link = null, layoutTimer = 0;
+  function getLayout() {
+    const W = innerWidth, H = innerHeight, out = [];
+    document.querySelectorAll('[data-block]').forEach(el => {
+      const r = el.getBoundingClientRect();
+      if (r.bottom < 0 || r.top > H || r.width < 4) return;
+      const x = Math.max(0, r.left), y = Math.max(0, r.top), w = Math.min(W, r.right) - x, h = Math.min(H, r.bottom) - y;
+      out.push({ id: el.dataset.block, x: +(x / W).toFixed(4), y: +(y / H).toFixed(4), w: +(w / W).toFixed(4), h: +(h / H).toFixed(4), l: el.querySelector('p').textContent.slice(0, 40), q: el.classList.contains('q') });
+    });
+    return { vw: W, vh: H, blocks: out };
+  }
+  const pushLayout = () => { if (link && link.connected()) { clearTimeout(layoutTimer); layoutTimer = setTimeout(() => link.sendLayout(), 120); } };
+  addEventListener('scroll', pushLayout, true); addEventListener('resize', pushLayout);
+  new MutationObserver(pushLayout).observe(document.querySelector('main'), { childList: true, subtree: true });
+  function pairUI(st) {
+    $('#pair').style.display = 'flex';
+    if (st.svg) $('#pqr').innerHTML = st.svg;
+    $('#pst').textContent = st.state === 'connected' ? 'Phone connected. You can close this window.' : st.state === 'error' ? 'Pairing problem: ' + st.message : 'Scan with your phone camera and open the link.';
+    $('#pcode').textContent = st.url || '';
+    pill('#camP', state.gaze, state.gaze ? 'camera on' : 'camera off');
+    $('#bPair').classList.toggle('on', st.state === 'connected');
+  }
+  $('#bPair').onclick = async () => {
+    if (link) { $('#pair').style.display = 'flex'; return; }
+    try { link = await GaSync.host({ onStatus: pairUI, getLayout }); } catch (e) { alert('Could not start pairing: ' + e.message); }
+  };
+  $('#pclose').onclick = () => { $('#pair').style.display = 'none'; };
+  $('#pstop').onclick = () => { if (link) link.close(); link = null; $('#pair').style.display = 'none'; $('#bPair').classList.remove('on'); };
 
   // ---------- what am I watching: heatmap + per-block attention ----------
   const heat = $('#heat'), hctx = heat.getContext('2d');

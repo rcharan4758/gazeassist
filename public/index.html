@@ -31,6 +31,11 @@ textarea{width:100%;min-height:110px;background:#0f1218;color:var(--tx);border:1
 #cal{position:fixed;inset:0;background:#0b0d12f2;z-index:60;display:none}#cal .msg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;color:var(--mu);max-width:420px}
 .cp{position:absolute;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;background:var(--ac);border:0;opacity:.35;color:#06101f;font-weight:700}.cp.done{background:var(--ok);opacity:.9}
 #vid{position:fixed;right:10px;bottom:10px;z-index:30;width:160px;height:120px;border-radius:10px;overflow:hidden;border:1px solid var(--line);display:none}
+body.viewer-mode header,body.viewer-mode main,body.viewer-mode #heat{display:none!important}body.viewer-mode #viewer{display:block!important}
+#vmap{position:relative;background:#12151c;border:1px solid var(--line);border-radius:10px;overflow:hidden;width:300px;height:200px}
+#vtrail{position:absolute;inset:0;pointer-events:none}#vdot{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:#ef6b6baa;border:2px solid #ef6b6b;display:none;transition:left .06s linear,top .06s linear}
+.vb{position:absolute;border:1px solid #3a4256;border-radius:6px;font-size:10px;color:var(--mu);padding:2px 4px;overflow:hidden;background:#171a21}.vb.q{border-color:#7a6320}.vb.gz{border-color:var(--ac);background:#1d2a45;color:var(--tx)}
+#vstatus.ok{color:var(--ok)}
 </style>
 </head>
 <body>
@@ -43,7 +48,8 @@ textarea{width:100%;min-height:110px;background:#0f1218;color:var(--tx);border:1
     <select id="mode" title="Answer style"><option value="answer">Answer</option><option value="explain">Explain</option><option value="study">Study coach</option></select>
     <label class="tg"><input type="checkbox" id="autoQ"> auto-answer spoken questions</label>
     <label class="tg"><input type="checkbox" id="autoG"> auto-answer on 1.2s look</label>
-    <button id="bHeat">Heatmap</button><button id="bSense">Am I making sense?</button>
+    <button id="bHeat">Heatmap</button><button id="bPair">Pair phone</button><button id="bSense">Am I making sense?</button>
+    <label class="tg"><input type="checkbox" id="mouseG"> mouse as gaze (try without camera)</label>
     <span class="pill" id="micP"><i class="dot"></i><span>mic off</span></span>
     <span class="pill" id="camP"><i class="dot"></i><span>camera off</span></span>
   </div>
@@ -67,8 +73,15 @@ textarea{width:100%;min-height:110px;background:#0f1218;color:var(--tx);border:1
 <canvas id="heat" style="position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:40;display:none"></canvas>
 <div id="dot"></div>
 <div id="cal"><div class="msg" id="calMsg"></div></div>
-<div id="vid"></div>
+<div id="pair" style="position:fixed;inset:0;z-index:70;background:#0b0d12f2;display:none;align-items:center;justify-content:center">
+  <div class="card" style="max-width:360px;text-align:center"><h2 style="color:#e8eaf0">Pair your phone</h2>
+  <div id="pqr" style="width:240px;height:240px;margin:10px auto;background:#fff;border-radius:8px;padding:6px"></div>
+  <div class="tiny" id="pst">Starting…</div><div class="tiny" id="pcode" style="margin-top:6px;word-break:break-all"></div>
+  <div class="row" style="justify-content:center;margin-top:10px"><button id="pclose">Close</button><button id="pstop">Unpair</button></div></div></div>
+<div id="viewer" style="display:none"><div class="row" style="padding:10px 12px"><b>GazeAssist viewer</b><span id="vstatus" class="tiny"></span></div>
+  <div style="display:flex;justify-content:center"><div id="vmap"><canvas id="vtrail"></canvas><div id="vdot"></div></div></div></div>
 <script src="/gaze-logic.js"></script>
+<script src="/sync.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

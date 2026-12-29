@@ -14,7 +14,6 @@ function createWindow(show) {
     width: 420, height: 640, show, title: 'GazeAssist Screen Link', backgroundColor: '#0f1115', autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
-  win.setContentProtection(true); // Hides the main control window from other screen-sharing apps
   win.loadURL(LOAD_URL);
   win.webContents.on('will-navigate', e => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -27,8 +26,8 @@ function createIndicator() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
   });
   indicator.setAlwaysOnTop(true, 'screen-saver');
-  indicator.setContentProtection(true); // Hides the floating indicator bar from other screen-sharing apps
   indicator.loadFile(path.join(__dirname, 'indicator.html'));
+  indicator.setContentProtection(false);   // the indicator is visible in the shared stream too, on purpose
 }
 
 function setSharing(on) {

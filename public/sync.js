@@ -4,7 +4,22 @@
   const ALPHA = 'abcdefghjkmnpqrstuvwxyz23456789';
 
   function peerOpts() {
-    const o = {};
+    // Without a TURN relay, two devices behind NAT that can't reach each other directly (very common
+    // when the phone is on cellular data rather than the same Wi-Fi as the laptop) will sit at
+    // "connecting" forever: signaling succeeds but the actual peer connection never completes. STUN
+    // alone only works when a direct/STUN-discoverable path exists. These are Open Relay Project's
+    // free public TURN servers (metered.ca) as a fallback when a direct path isn't possible.
+    const o = {
+      config: {
+        iceServers: [
+          { urls: 'stun:stun.l.google.com:19302' },
+          { urls: 'stun:stun1.l.google.com:19302' },
+          { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
+          { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
+          { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' },
+        ],
+      },
+    };
     if (params.get('ph')) { o.host = params.get('ph'); o.port = +params.get('pp') || 443; o.path = params.get('pa') || '/'; o.secure = params.get('ps') !== '0'; }
     return o;
   }

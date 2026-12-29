@@ -1,4 +1,21 @@
-# GazeAssist
+# GazeAssist v1.0.5
+
+## Fixing phone pairing
+
+The updated web app tries the configured Render signaling broker first, then PeerJS Cloud if a new session cannot register within 25 seconds. A new pairing code is issued only after the selected broker registers the laptop: **ga-r-** means Render and **ga-p-** means PeerJS Cloud. Use the exact new code from the laptop, or scan the QR code, and do not reuse a code from an earlier session. Explicit custom broker URLs stay on that broker. The phone displays separate signaling, laptop handshake and video status, and can retry an interrupted connection.
+
+### Update your deployments
+
+1. Replace your repository files with these files and push. Vercel will deploy the web frontend as before (keep your existing API key).
+2. If you use the separate Render broker, redeploy it with **Root Directory: server**, **Build: npm ci**, **Start: npm start**, **Health Check Path: /**. The included render.yaml uses Node 22 and the server dependency is updated to PeerJS 1.0.2 with ws 8.
+3. Open the updated app on both devices, refresh and check **build v1.0.5** at the bottom. If an installed PWA displays an old build, close it, clear the site cache/service worker from its browser and reopen it.
+4. On the laptop choose Start screen share, select the screen, and accept the browser share dialog. Wait until the badge says Waiting for a device, then Show QR. On the phone scan it or type the exact code. Keep the laptop tab open; the phone should display Connected: showing the laptop screen.
+5. Test on the same Wi-Fi first. Render free services can sleep and need around a minute to wake; visit the broker URL before starting a share if you prefer Render. Its root should return a PeerJS Server JSON response. A cloud fallback changes the code, so use the new one.
+
+For custom broker deployments, set OWN_BROKER_HOST near the top of public/sync.js to your actual hostname before deploying. A custom query-string broker override is also supported for local development (both devices must use the override for manual entry; QR/full links carry it). Never expose secret TURN API keys in browser code. Existing public TURN relays are best-effort only: if pairing succeeds but the picture is unavailable on strict Wi-Fi/cellular/VPN, configure a reliable TURN service with appropriately scoped client credentials or test on the same Wi-Fi. Neither signaling server is a video relay.
+
+Local regression tests: npm ci && npm test. For a browser WebRTC test run the broker (cd server && npm ci && npm start) and the app (node tests/serve_dev.js from root) in separate terminals, then CHROME_BIN=/path/to/chrome python3 tests/e2e_pairing_fixed.py with Python Playwright installed. The video test uses a synthetic screen instead of capturing a real desktop.
+
 
 A browser PWA: speak a question or look at a block of text, and get a short answer. Built for studying, learning and hands-free use.
 
@@ -14,7 +31,7 @@ A browser PWA: speak a question or look at a block of text, and get a short answ
 - **Starting a share doesn't pop anything up:** clicking "Share screen to phone" just starts sharing — the QR/code dialog only opens if you ask for it ("Pair phone", or "Show QR" on the badge). The full dialog is for when you actually want to view on a phone; it's not forced on you just for sharing.
 - **Pairing code always visible:** once you've paired or started sharing, a small badge stays on screen (top right) with the code, a live device count, a "Show QR" button to reopen the full dialog, and Stop — so closing the popup never loses your code.
 - **Multiple viewers at once:** any number of devices can watch the same laptop simultaneously — phone, another laptop, whatever. Each one pairs independently: scan the QR, or type/paste the pairing code shown under it into the "or type a pairing code" box and tap Join. One device leaving doesn't affect the others. (Closing a tab abruptly can take a little while for the laptop to notice and update its "N devices connected" count — that's a detection delay, not a dropped share.)
-- **Phone mirror:** click "Pair phone", scan the QR code with your phone, and the phone shows a small map of the laptop screen with your gaze dot, a fading trail, and the block you're looking at highlighted. Gaze goes laptop to phone over WebRTC; PeerJS's free public broker only helps them find each other. One phone at a time. Try it without a camera with "mouse as gaze".
+- **Phone mirror:** click "Pair phone", scan the QR code with your phone, and the phone shows a small map of the laptop screen with your gaze dot, a fading trail, and the block you're looking at highlighted. Gaze goes laptop to phone over WebRTC; The selected PeerJS signaling broker helps them find each other. Multiple approved viewers are supported. Try it without a camera with "mouse as gaze".
 
 - **Screen to phone (no camera needed):** click "Share screen to phone". The browser's own picker lets you choose the whole screen, one window or one tab, and the phone shows it live. Tap the video on the phone for fullscreen. The browser shows its own sharing indicator while it's on. This works even when another app is using your camera, though gaze tracking then won't run.
 
@@ -35,7 +52,7 @@ Deploy: import the repo in Vercel, add the env var `GROQ_API_KEY`, deploy. Camer
 - **If the phone is on cellular data instead of the same Wi-Fi as the laptop**, the connection can get stuck at "connecting" forever on networks with strict NAT. A free public TURN relay (Open Relay Project) is now configured as a fallback, which covers most cases, but a flaky/overloaded free relay can still occasionally fail — if that becomes a real problem, the fix is a paid/dedicated TURN server.
 - **Build version** is stamped at the bottom of the page (e.g. "build v1.0.1") and bumped on every change, so you can tell at a glance whether a device is actually running the latest deploy versus a stale cached copy.
 - **Cancel button** appears next to the status while the phone is still trying to connect — click it to force a hard reconnect instead of waiting out the automatic retry timers.
-- **Self-hosted signaling broker (`server/`)**: by default this app uses PeerJS's free public broker (0.peerjs.com) to let the laptop and phone find each other. That's a shared community service with no uptime guarantee — it can work fine one day and be flaky the next, with nothing in the app itself having changed. `server/` is a tiny Node broker you can deploy yourself (e.g. one-click on Render via the included `render.yaml`) so reliability no longer depends on a third party. Once deployed, set `OWN_BROKER_HOST` near the top of `public/sync.js` to its hostname (e.g. `gazeassist-broker.onrender.com`) and redeploy the web app. Leave it blank to keep using the public broker.
+- **Self-hosted signaling broker (`server/`)**: the app tries the configured Render broker first, with PeerJS Cloud as fallback for newly created sessions. That's a shared community service with no uptime guarantee — it can work fine one day and be flaky the next, with nothing in the app itself having changed. `server/` is a tiny Node broker you can deploy yourself (e.g. one-click on Render via the included `render.yaml`) so reliability no longer depends on a third party. Once deployed, set `OWN_BROKER_HOST` near the top of `public/sync.js` to its hostname (e.g. `gazeassist-broker.onrender.com`) and redeploy the web app. Keep the hostname set to the actual Render broker; new web sessions can fall back to cloud if it is unavailable.
 ## Honest limits
 
 - Gaze is coarse (roughly which paragraph, not which word), needs good light, and drifts if you move. Recalibrate when it does.
@@ -47,9 +64,9 @@ Deploy: import the repo in Vercel, add the env var `GROQ_API_KEY`, deploy. Camer
 - The camera preview and the red "mic listening" pill are always visible by design.
 - Use it where AI help is allowed. Many interviews, exams and proctored tests prohibit it.
 
-- Pairing uses PeerJS's free public broker (0.peerjs.com) and a Google STUN server. Both are third-party services with no uptime guarantee. On very strict networks (some offices) a direct connection can fail; the fix is a TURN server, which this app doesn't include.
+- Pairing uses the selected signaling broker, Google STUN, and public TURN fallback. On strict networks these may fail; a reliable dedicated TURN server is recommended.
 - Screen sharing sends exactly what you choose in the picker, at about 15 frames per second, with no audio. Anything visible in the shared window (passwords, messages) is visible on the phone.
-- The phone only shows block outlines and the first 40 characters of each block, not the full laptop screen.
+- Gaze-only mode shows block outlines and the first 40 characters of each block. Screen sharing shows the selected screen or window.
 
 ## Licenses
 

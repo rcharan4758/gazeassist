@@ -1,0 +1,59 @@
+const assert=require('node:assert/strict'), vm=require('node:vm'), fs=require('node:fs'), {EventEmitter}=require('node:events');
+const source=fs.readFileSync(require.resolve('../public/sync.js'),'utf8');
+function harness(url) {
+  const peers=[], jobs=new Map(), elements=new Map();let clock=0, next=0;
+  class Conn extends EventEmitter{constructor(peer){super();this.peer=peer;this.open=true;this.sent=[];}send(m){this.sent.push(m);}close(){this.open=false;this.emit('close');}}
+  class Call extends EventEmitter{constructor(peer){super();this.peer=peer;this.closed=false;}answer(){this.answered=true;}close(){if(!this.closed){this.closed=true;this.emit('close');}}}
+  class Peer extends EventEmitter{constructor(id,opts){super();this.id=id;this.opts=opts;this.calls=[];peers.push(this);}connect(code){return this.conn=new Conn(code);}call(code){const c=new Call(code);this.calls.push(c);return c;}destroy(){this.destroyed=true;this.conn?.close();}reconnect(){this.disconnected=false;}}
+  const node=()=>({style:{},classList:{add(){},toggle(){}},append(){},remove(){},parentElement:{style:{}},getContext:()=>({clearRect(){},beginPath(){},arc(){},fill(){}}),play:()=>Promise.resolve(),pause(){},videoWidth:0});
+  const document={hidden:false,head:{append(){}},createElement:node,querySelector:s=>{if(!elements.has(s))elements.set(s,node());return elements.get(s);},addEventListener(){}};
+  const context={window:null,location:new URL(url),URL,URLSearchParams,document,Peer,crypto:require('node:crypto').webcrypto,performance:{now:()=>clock},localStorage:{getItem:()=>null,setItem(){}},qrcode:()=>({addData(){},make(){},createSvgTag:()=>'<svg/>'}),innerWidth:800,innerHeight:600,addEventListener(){},setTimeout:(fn,ms)=>{const id=++next;jobs.set(id,{fn,at:clock+ms});return id;},clearTimeout:id=>jobs.delete(id),setInterval:()=>++next,clearInterval(){},console};
+  context.window=context;vm.runInNewContext(source,context);
+  const advance=ms=>{const end=clock+ms;while(true){const entry=[...jobs].sort((a,b)=>a[1].at-b[1].at)[0];if(!entry||entry[1].at>end)break;jobs.delete(entry[0]);clock=entry[1].at;entry[1].fn();}clock=end;};
+  return {sync:context.GaSync,peers,advance,elements,Conn,Call};
+}
+(async()=>{
+  const laptop=harness('https://gaze.example/');
+  const statuses=[];
+  let stopped=0;
+  const track={stop:()=>stopped++,addEventListener(){}};
+  const stream={getVideoTracks:()=>[track],getTracks:()=>[track]};
+  const link=await laptop.sync.host({onStatus:s=>statuses.push(s),getLayout:()=>({vw:800,vh:600,blocks:[]})});
+  assert.equal(laptop.peers[0].opts.host,'gazeassist-broker.onrender.com');
+  link.startShare(stream);
+  laptop.advance(25000); // Render hands off to cloud after a bounded startup attempt.
+  assert.equal(laptop.peers.length,2);assert.equal(laptop.peers[0].destroyed,true);
+  const cloud=laptop.peers[1];assert.equal(cloud.opts.host,undefined);assert.match(cloud.id,/^ga-p-/);
+  cloud.emit('open');
+  const ready=statuses.at(-1);assert.equal(ready.state,'waiting');assert.equal(new URL(ready.url).searchParams.get('pair'),cloud.id);
+  const phone=harness('https://gaze.example/?pair='+cloud.id);
+  phone.sync.viewer(cloud.id);assert.equal(phone.peers[0].opts.host,undefined);
+  phone.peers[0].emit('open');const c=phone.peers[0].conn;
+  c.emit('open');assert.equal(c.sent[0].t,'hello');
+  const hostConn=new laptop.Conn('viewer-device');cloud.emit('connection',hostConn);
+  hostConn.emit('data',{t:'hello',token:'phone-1'});
+  await Promise.resolve();await Promise.resolve();
+  assert.equal(link.viewerCount(),1);
+  assert.equal(hostConn.sent.find(m=>m.t==='l').sharing,true);
+  assert.equal(cloud.calls.length,1);
+  c.emit('data',{t:'l',vw:800,vh:600,blocks:[],sharing:true});
+  assert.match(phone.elements.get('#vstatus').textContent,/Waiting for screen video/);
+  const unrelated=new phone.Call('not-the-laptop');phone.peers[0].emit('call',unrelated);assert.equal(unrelated.answered,undefined);
+  const call=new phone.Call(cloud.id);phone.peers[0].emit('call',call);assert.equal(call.answered,true);
+  call.emit('stream',{id:'mock-screen'});phone.elements.get('#vvideo').videoWidth=640;phone.elements.get('#vvideo').onplaying();
+  assert.match(phone.elements.get('#vstatus').textContent,/showing the laptop screen/);
+  link.close();assert.equal(stopped,1);assert.equal(cloud.destroyed,true);assert.equal(hostConn.open,false);
+  const custom=harness('http://localhost:8765/?ph=127.0.0.1&pp=9000&pa=/&ps=0');
+  let local;
+  const customLink=await custom.sync.host({onStatus:s=>local=s,getLayout:()=>({vw:1,vh:1,blocks:[]})});
+  custom.peers[0].emit('open');assert.equal(new URL(local.url).searchParams.get('ph'),'127.0.0.1');
+  const paired=harness(local.url);paired.sync.viewer(local.id);assert.equal(paired.peers[0].opts.port,9000);assert.equal(paired.peers[0].opts.secure,false);
+  paired.peers[0].emit('open');paired.advance(25000);assert.match(paired.elements.get('#vstatus').textContent,/handshake timed out/);
+  paired.advance(3000);assert.equal(paired.peers.length,2); // stale callbacks must not duplicate the retry
+  paired.peers[0].emit('error',{type:'peer-unavailable'});assert.equal(paired.peers.length,2);
+  customLink.close();
+  const ownPhone=harness('https://gaze.example/?pair=ga-r-example');
+  ownPhone.sync.viewer('ga-r-example');assert.equal(ownPhone.peers[0].opts.host,'gazeassist-broker.onrender.com');
+  ownPhone.advance(65000);assert.match(ownPhone.elements.get('#vstatus').textContent,/reach the connection service/);
+  console.log('pairing lifecycle ok: broker fallback, QR routing, manual code, host approval, media negotiation, clean stop, timeout and stale callback handling');
+})().catch(err=>{console.error(err);process.exitCode=1;});

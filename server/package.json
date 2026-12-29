@@ -8,9 +8,14 @@
     "start": "node index.js"
   },
   "dependencies": {
-    "peer": "^0.6.1"
+    "peer": "^1.0.2"
   },
   "engines": {
     "node": ">=18"
+  },
+  "overrides": {
+    "peer": {
+      "ws": "^8.18.0"
+    }
   }
 }

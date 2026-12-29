@@ -31,6 +31,7 @@
     };
   }
 
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   if (GaSync.pairCode) {
     document.body.classList.add('viewer-mode');
     let vChatOpen = false, vChatMin = false, vUnread = 0;
@@ -84,7 +85,7 @@
         ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
         const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
         const code = jsQR(img.data, img.width, img.height);
-        if (code && /^https?:\/\//i.test(code.data)) { stopScan(); location.href = code.data; }
+        if (code && /^https?:\/\//i.test(code.data)) { const u = new URL(code.data); if (/^[A-Za-z0-9_-]{4,64}$/.test(u.searchParams.get('pair') || '')) { stopScan(); location.href = u.href; } }
       }, 200);
     } catch (e) {
       $('#scanMsg').textContent = 'Could not open the camera: ' + e.message;
@@ -228,7 +229,7 @@
   addEventListener('mousemove', e => { if ($('#mouseG').checked) handlePoint(e.clientX, e.clientY); });
 
   // ---------- phone mirror ----------
-  let link = null, layoutTimer = 0, chatOpen = false, chatMin = false, chatUnread = 0;
+  let link = null, linkPromise = null, linkGeneration = 0, capturePending = false, layoutTimer = 0, chatOpen = false, chatMin = false, chatUnread = 0;
 
   // ---------- chat with whoever's paired (works for both the "me" who shared and whoever's watching) ----------
   // Element references are captured once here, not re-looked-up via document.querySelector each time:
@@ -279,63 +280,76 @@
   addEventListener('scroll', pushLayout, true); addEventListener('resize', pushLayout);
   new MutationObserver(pushLayout).observe(document.querySelector('main'), { childList: true, subtree: true });
   function pairUI(st) {
-    if (st.svg) $('#pqr').innerHTML = st.svg;
-    const n = st.count || 0;
-    const msg = st.state === 'connected' ? (n + (n === 1 ? ' device connected' : ' devices connected') + '. You can add more, or close this window.')
-      : st.state === 'error' ? 'Pairing problem: ' + st.message : 'Scan with a camera, or type the code on another device and tap Join.';
-    $('#pst').textContent = msg;
-    $('#pcodeBare').innerHTML = st.id ? ('Code: <b>' + esc(st.id) + '</b>') : '';
-    $('#pcode').textContent = st.url || '';
-    pill('#camP', state.gaze, state.gaze ? 'camera on' : 'camera off');
-    $('#bPair').classList.toggle('on', st.state === 'connected');
-    // Keep a small always-visible badge up, independent of the popup dialog, so the code is never lost
-    // behind a closed window — this is the thing people kept losing track of.
-    if (st.id) {
-      $('#badge').style.display = 'block';
-      $('#badgeCode').textContent = st.id;
-      $('#badgeStatus').textContent = st.state === 'connected' ? (n + (n === 1 ? ' device connected' : ' devices connected')) : st.state === 'error' ? ('Problem: ' + st.message) : 'Waiting for a device…';
-    }
+    const n=st.count||0, registered=!!st.id&&!!st.url;
+    if(st.svg)$('#pqr').innerHTML=st.svg;
+    else if(!registered)$('#pqr').replaceChildren();
+    const msg=st.state==='connected' ? n+(n===1?' device connected':' devices connected')+'. You can add more, or close this window.'
+      :st.state==='starting'?(st.message||'Starting pairing…')
+      :st.state==='error'?'Pairing problem: '+st.message
+      :'Scan with a camera, or type the code on another device and tap Join.';
+    $('#pst').textContent=msg;
+    $('#pcodeBare').innerHTML=registered?('Code: <b>'+esc(st.id)+'</b>'):'';
+    $('#pcode').textContent=registered?st.url:'';
+    pill('#camP',state.gaze,state.gaze?'camera on':'camera off');
+    $('#bPair').classList.toggle('on',st.state==='connected');
+    $('#badge').style.display='block';
+    $('#badgeCode').textContent=registered?st.id:'Not ready';
+    $('#badgeStatus').textContent=st.state==='connected'?n+(n===1?' device connected':' devices connected')
+      :st.state==='waiting'?'Waiting for a device · '+(st.broker||'broker ready'):msg;
+    if(st.state==='error'&&!registered){if(link){link.close();link=null;}$('#bShare').textContent='Start screen share';$('#bShare').classList.remove('on');}
   }
-  $('#bPair').onclick = async () => {
-    if (link) { $('#pair').style.display = 'flex'; return; }
-    try { link = await GaSync.host({ onStatus: pairUI, getLayout, onChat }); $('#pair').style.display = 'flex'; } catch (e) { alert('Could not start pairing: ' + e.message); }
+  async function ensureLink() {
+    if(link)return link;
+    if(linkPromise)return linkPromise;
+    const g=linkGeneration;
+    linkPromise=GaSync.host({onStatus: st=>{if(g===linkGeneration)pairUI(st);},getLayout,onChat})
+      .then(l=>{if(g!==linkGeneration){l.close();throw new Error('Pairing cancelled');}link=l;return l;})
+      .finally(()=>{if(g===linkGeneration)linkPromise=null;});
+    return linkPromise;
+  }
+  $('#bPair').onclick=async()=>{
+    $('#pair').style.display='flex';
+    try{await ensureLink();}catch(e){pairUI({state:'error',message:e.message});}
   };
 
-  // ---------- join another device's share by typing its pairing code (no QR needed) ----------
-  function codeFromInput(v) {
-    v = v.trim(); if (!v) return null;
-    const m = v.match(/[?&]pair=([^&]+)/); if (m) return decodeURIComponent(m[1]);
-    return /^[A-Za-z0-9_-]{4,64}$/.test(v) ? v : null;
+  // Join using a plain broker-aware code or preserve all broker details in a pasted full link.
+  function joinUrl(v) {
+    v=v.trim();if(!v)return null;
+    if(/^https?:\/\//i.test(v)){
+      try{const u=new URL(v);return /^[A-Za-z0-9_-]{4,64}$/.test(u.searchParams.get('pair')||'')?u.href:null;}catch(_){return null;}
+    }
+    if(!/^[A-Za-z0-9_-]{4,64}$/.test(v))return null;
+    const u=new URL(location.href);u.searchParams.set('pair',v.toLowerCase());
+    return u.href;
   }
-  $('#bJoin').onclick = () => {
-    const code = codeFromInput($('#joinCode').value);
-    if (!code) { alert('Enter the pairing code shown on the other device, or paste its full link.'); return; }
-    location.href = location.origin + location.pathname + '?pair=' + encodeURIComponent(code) + brokerQueryFromLocation();
+  $('#bJoin').onclick=()=>{
+    const url=joinUrl($('#joinCode').value);
+    if(!url){alert('Enter the pairing code shown on the laptop, or paste its full link.');return;}
+    location.href=url;
   };
-  $('#joinCode').addEventListener('keydown', e => { if (e.key === 'Enter') $('#bJoin').click(); });
-  function brokerQueryFromLocation() {
-    const p = new URLSearchParams(location.search);
-    return p.get('ph') ? '&ph=' + encodeURIComponent(p.get('ph')) + '&pp=' + (p.get('pp') || 443) + '&pa=' + encodeURIComponent(p.get('pa') || '/') + '&ps=' + (p.get('ps') || 1) : '';
-  }
-  // ---------- share the laptop screen (no camera needed) ----------
-  async function ensureLink() { if (!link) link = await GaSync.host({ onStatus: pairUI, getLayout, onChat }); return link; }
-  $('#bShare').onclick = async () => {
-    if (link && link.sharing()) { link.stopShare(); $('#bShare').textContent = 'Start screen share'; $('#bShare').classList.remove('on'); return; }
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { alert('This browser cannot share the screen. Use desktop Chrome, Edge or Firefox.'); return; }
-    let st;
-    try { st = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 15 }, audio: false }); } catch (e) { return; }   // user cancelled the picker
-    try { await ensureLink(); } catch (e) { st.getTracks().forEach(t => t.stop()); alert('Could not start pairing: ' + e.message); return; }
-    link.startShare(st);
-    $('#bShare').textContent = 'Stop sharing'; $('#bShare').classList.add('on');
-    st.getVideoTracks()[0].addEventListener('ended', () => { $('#bShare').textContent = 'Start screen share'; $('#bShare').classList.remove('on'); });
-    // The badge (shown by pairUI as soon as link.id exists) already carries the code; no need to
-    // force the full QR dialog open just because sharing started. The person opens it themselves
-    // via "Show QR" on the badge, or the "Pair phone" button, if and when they want to view on a phone.
+  $('#joinCode').addEventListener('keydown',e=>{if(e.key==='Enter')$('#bJoin').click();});
+  $('#bShare').onclick=async()=>{
+    if(capturePending)return;
+    if(link&&link.sharing()){link.stopShare();$('#bShare').textContent='Start screen share';$('#bShare').classList.remove('on');return;}
+    if(!navigator.mediaDevices?.getDisplayMedia){alert('Use desktop Chrome, Edge or Firefox over HTTPS to share the screen.');return;}
+    let st;capturePending=true;const g=linkGeneration;
+    try{
+      st=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:15},audio:false});
+      if(g!==linkGeneration){st.getTracks().forEach(t=>t.stop());return;}
+      const l=await ensureLink();
+      if(g!==linkGeneration){st.getTracks().forEach(t=>t.stop());return;}
+      l.startShare(st);
+      $('#bShare').textContent='Stop sharing';$('#bShare').classList.add('on');
+      st.getVideoTracks()[0].addEventListener('ended',()=>{$('#bShare').textContent='Start screen share';$('#bShare').classList.remove('on');},{once:true});
+    }catch(e){
+      if(st)st.getTracks().forEach(t=>t.stop());
+      if(g===linkGeneration&&e.name!=='NotAllowedError')pairUI({state:'error',message:e.message});
+    }finally{capturePending=false;}
   };
   $('#pclose').onclick = () => { $('#pair').style.display = 'none'; };
   $('#pstop').onclick = () => { stopLink(); };
   function stopLink() {
-    if (link) link.close(); link = null; $('#pair').style.display = 'none'; $('#badge').style.display = 'none';
+    linkGeneration++;linkPromise=null;if(link)link.close();link=null; $('#pair').style.display = 'none'; $('#badge').style.display = 'none';
     $('#bPair').classList.remove('on'); $('#bShare').textContent = 'Start screen share'; $('#bShare').classList.remove('on');
   }
   $('#badgeShow').onclick = () => { $('#pair').style.display = 'flex'; };
@@ -402,5 +416,4 @@
   };
   $('#bClear').onclick = () => { spoken.length = 0; attention.clear(); $('#att').innerHTML = '<div class="tiny">Attention resets here.</div>'; hctx.clearRect(0, 0, heat.width, heat.height); $('#nb').innerHTML = ''; $('#tr').innerHTML = ''; $('#out').innerHTML = ''; $('#paste').value = ''; state.lastAsked.clear(); };
 
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 })();

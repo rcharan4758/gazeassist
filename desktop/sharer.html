@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https: wss: ws://127.0.0.1:* http://127.0.0.1:*; media-src 'self' blob:">
+<title>GazeAssist Screen Link</title>
+<style>
+:root{--bg:#0f1115;--card:#171a21;--line:#262b36;--tx:#e8eaf0;--mu:#9aa3b5;--ac:#6ea8ff;--ok:#4cc38a;--bad:#ef6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.5 system-ui,sans-serif;padding:16px}
+h1{font-size:17px;margin:0 0 4px}.mu{color:var(--mu);font-size:13px}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:12px}
+button,input{font:inherit;border-radius:8px;border:1px solid var(--line);background:#0f1218;color:var(--tx);padding:7px 12px}button{cursor:pointer}button.pri{background:var(--ac);color:#06101f;border:0;font-weight:600}
+input{width:100%}#qr{width:200px;height:200px;margin:8px auto;background:#fff;border-radius:8px;padding:6px}
+.st{font-weight:600}.st.live{color:var(--bad)}.st.ok{color:var(--ok)}.row{display:flex;gap:8px;margin-top:10px}
+#ask{display:none;border-color:var(--ac)}
+</style></head>
+<body>
+<h1>GazeAssist Screen Link</h1>
+<div class="mu">Share this computer's screen to your own phone, view only. Nothing is captured until you approve a phone.</div>
+
+<div class="card" id="setup" style="display:none">
+  <div class="st">First-time setup</div>
+  <p class="mu">Enter the address of your deployed GazeAssist site (the phone opens it to view the screen).</p>
+  <input id="viewer" placeholder="https://your-gazeassist.vercel.app" autocomplete="off">
+  <div class="row"><button class="pri" id="save">Save and start</button></div>
+</div>
+
+<div class="card" id="main" style="display:none">
+  <div class="st" id="status">Starting…</div>
+  <div id="qr"></div>
+  <div class="mu" id="url" style="word-break:break-all"></div>
+  <div class="row"><button id="stop" disabled>Stop sharing</button><button id="reset">Change site / new code</button></div>
+</div>
+
+<div class="card" id="ask"><div class="st">A phone wants to view your screen</div>
+  <p class="mu">Only allow a phone you just paired. Allowing remembers it, so it can reconnect later without asking.</p>
+  <div class="row"><button class="pri" id="allow">Allow</button><button id="deny">Deny</button></div></div>
+
+<div class="card"><div class="mu">Approved phones: <span id="nap">0</span> <button id="forget" style="margin-left:8px">Forget all phones</button></div></div>
+
+<script src="vendor/peerjs.min.js"></script>
+<script src="vendor/qrcode.js"></script>
+<script src="vendor/sync.js"></script>
+<script src="sharer.js"></script>
+</body></html>

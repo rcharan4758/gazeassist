@@ -1,0 +1,42 @@
+{
+  "name": "gazeassist-screenlink",
+  "version": "0.1.0",
+  "description": "Share this computer's screen to your own phone, view only. Starts when your phone connects and you approve it.",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "prepare-vendor": "node scripts/copy-vendor.js",
+    "start": "npm run prepare-vendor && electron .",
+    "dist": "npm run prepare-vendor && electron-builder"
+  },
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.0.0"
+  },
+  "build": {
+    "appId": "com.raghu.gazeassist.screenlink",
+    "productName": "GazeAssist Screen Link",
+    "files": [
+      "main.js",
+      "preload.js",
+      "sharer.html",
+      "sharer.js",
+      "indicator.html",
+      "icon.png",
+      "vendor/**"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.utilities"
+    },
+    "linux": {
+      "target": "AppImage"
+    }
+  }
+}

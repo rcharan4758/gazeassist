@@ -20,28 +20,49 @@
   }
 
   // ---------------- laptop side ----------------
-  async function host({ onStatus, getLayout }) {
-    if (!window.Peer) await load('/vendor/peerjs.min.js');
-    if (!window.qrcode) await load('/vendor/qrcode.js');
-    const id = newCode();
-    const peer = new Peer(id, peerOpts());
-    let conn = null, lastG = 0, timer = null, url = '', stream = null, call = null;
-    const startCall = () => { if (stream && conn && conn.open && !call) { call = peer.call(conn.peer, stream); call.on('close', () => { call = null; }); } };
+  async function host({ onStatus, getLayout, id: fixedId, approve, viewerUrl }) {
+    const asset = f => (location.protocol === 'file:' ? './vendor/' : '/vendor/') + f;
+    if (!window.Peer) await load(asset('peerjs.min.js'));
+    if (!window.qrcode) await load(asset('qrcode.js'));
+    const id = fixedId || newCode();
+    let peer = null, conn = null, pending = null, lastG = 0, timer = null, url = '', stream = null, call = null, closed = false;
+    const base = () => viewerUrl || location.origin + location.pathname;
     const sendRaw = m => { if (conn && conn.open) conn.send(m); };
     const sendLayout = () => { if (conn && conn.open) sendRaw(Object.assign({ t: 'l' }, getLayout())); };
+    const startCall = () => { if (stream && conn && conn.open && !call) { call = peer.call(conn.peer, stream); call.on('close', () => { call = null; }); } };
 
-    peer.on('open', () => {
-      url = location.origin + location.pathname + '?pair=' + id + brokerQuery();
-      const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
-      onStatus({ state: 'waiting', id, url, svg: qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true }) });
-    });
-    peer.on('connection', c => {
-      if (conn && conn.open) { c.on('open', () => c.close()); return; }   // one phone at a time
-      conn = c;
-      c.on('open', () => { onStatus({ state: 'connected', id, url }); sendLayout(); timer = setInterval(sendLayout, 2000); startCall(); });
-      c.on('close', () => { conn = null; call = null; clearInterval(timer); onStatus({ state: 'waiting', id, url }); });
-    });
-    peer.on('error', e => onStatus({ state: 'error', message: e.type }));
+    function create(tries) {
+      peer = new Peer(id, peerOpts());
+      peer.on('open', () => {
+        url = base() + (base().includes('?') ? '&' : '?') + 'pair=' + id + brokerQuery();
+        const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
+        onStatus({ state: 'waiting', id, url, svg: qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true }) });
+      });
+      peer.on('connection', c => {
+        if (conn || pending) { c.on('open', () => c.close()); return; }   // one phone at a time
+        pending = c;
+        c.on('data', async m => {
+          if (!m || m.t !== 'hello' || pending !== c) return;
+          let ok = true;
+          try { ok = approve ? await approve(String(m.token || '')) : true; } catch (_) { ok = false; }
+          if (!ok) { try { c.send({ t: 'denied' }); } catch (_) {} setTimeout(() => c.close(), 300); pending = null; return; }
+          conn = c; pending = null;
+          onStatus({ state: 'connected', id, url }); sendLayout(); timer = setInterval(sendLayout, 2000); startCall();
+        });
+        c.on('close', () => {
+          if (pending === c) pending = null;
+          if (conn === c) { conn = null; call = null; clearInterval(timer); if (!closed) onStatus({ state: 'waiting', id, url }); }
+        });
+      });
+      peer.on('error', e => {
+        if (e.type === 'unavailable-id' && fixedId && tries < 10 && !closed) {   // a stale registration from the last run; wait for the broker to drop it
+          onStatus({ state: 'starting', message: 'Waiting for the previous session to clear…' });
+          try { peer.destroy(); } catch (_) {}
+          setTimeout(() => create(tries + 1), 3000);
+        } else onStatus({ state: 'error', message: e.type });
+      });
+    }
+    create(0);
 
     return {
       sendGaze(m) { const n = performance.now(); if (n - lastG < 66) return; lastG = n; sendRaw(Object.assign({ t: 'g' }, m)); },
@@ -50,14 +71,22 @@
       stopShare() { if (call) call.close(); call = null; if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; sendRaw({ t: 's', on: false }); },
       sharing() { return !!stream; },
       connected() { return !!(conn && conn.open); },
-      close() { clearInterval(timer); try { peer.destroy(); } catch (_) {} },
+      disconnectPhone() { if (conn) try { conn.close(); } catch (_) {} },
+      close() { closed = true; clearInterval(timer); try { peer.destroy(); } catch (_) {} },
     };
+  }
+
+  // A random id kept on this phone, so the laptop can recognise a phone it already approved.
+  function token() {
+    try { let t = localStorage.getItem('ga-token'); if (!t) { t = [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join(''); localStorage.setItem('ga-token', t); } return t; }
+    catch (_) { return 'anon'; }
   }
 
   // ---------------- phone side ----------------
   function viewer(code) {
     const $ = s => document.querySelector(s);
     const vid = $('#vvideo'), map = $('#vmap'), dot = $('#vdot'), trail = $('#vtrail'), tctx = trail.getContext('2d'), status = $('#vstatus');
+    let denied = false, seenLayout = false;
     let peer = null, layout = null, pts = [], blocksEl = new Map(), lastJSON = '', lastB = null, lastP = 0;
     const setStatus = (t, ok) => { status.textContent = t; status.className = ok ? 'ok' : ''; };
 
@@ -89,19 +118,20 @@
       pts.forEach((q, i) => { tctx.fillStyle = 'rgba(239,107,107,' + (i / pts.length * .5) + ')'; tctx.beginPath(); tctx.arc(q.x, q.y, 7, 0, 6.3); tctx.fill(); });
     }
     async function connect() {
+      seenLayout = false;
       setStatus('Connecting to laptop…');
       if (!window.Peer) { try { await load('/vendor/peerjs.min.js'); } catch (e) { setStatus(e.message); return; } }
       peer = new Peer(undefined, peerOpts());
       peer.on('call', c => {
         c.answer();
-        c.on('stream', st => { vid.srcObject = st; vid.style.display = 'block'; vid.play().catch(() => {}); setStatus('Connected: showing the laptop screen', true); });
-        c.on('close', () => { vid.style.display = 'none'; vid.srcObject = null; setStatus('Screen sharing stopped. Gaze map only.', true); });
+        c.on('stream', st => { vid.srcObject = st; vid.style.display = 'block'; map.parentElement.style.display = 'none'; vid.play().catch(() => {}); setStatus('Connected: showing the laptop screen', true); });
+        c.on('close', () => { vid.style.display = 'none'; map.parentElement.style.display = ''; vid.srcObject = null; setStatus('Screen sharing stopped. Gaze map only.', true); });
       });
       peer.on('open', () => {
         const c = peer.connect(code, { reliable: true });
-        c.on('open', () => setStatus('Connected: showing where the laptop user is looking', true));
-        c.on('data', m => { if (m && m.t === 'l') draw(m); else if (m && m.t === 'g') gaze(m); else if (m && m.t === 's' && !m.on) { vid.style.display = 'none'; vid.srcObject = null; } });
-        c.on('close', () => { setStatus('Disconnected. Reconnecting…'); retry(); });
+        c.on('open', () => { c.send({ t: 'hello', token: token() }); setStatus('Waiting for the laptop to approve this phone…'); });
+        c.on('data', m => { if (m && m.t === 'denied') { denied = true; setStatus('The laptop did not approve this phone.'); return; } if (m && m.t === 'l') { if (!seenLayout) { seenLayout = true; setStatus('Connected: showing where the laptop user is looking', true); } draw(m); } else if (m && m.t === 'g') gaze(m); else if (m && m.t === 's' && !m.on) { vid.style.display = 'none'; map.parentElement.style.display = ''; vid.srcObject = null; } });
+        c.on('close', () => { if (denied) return; setStatus('Disconnected. Reconnecting…'); retry(); });
       });
       peer.on('error', e => { setStatus(e.type === 'peer-unavailable' ? 'Laptop not found. Keep the pairing window open on the laptop.' : 'Connection problem: ' + e.type); retry(); });
     }
@@ -111,5 +141,5 @@
     connect();
   }
 
-  window.GaSync = { host, viewer, pairCode: params.get('pair') };
+  window.GaSync = { host, viewer, pairCode: params.get('pair'), newCode };
 })();

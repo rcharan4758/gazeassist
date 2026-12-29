@@ -13,6 +13,8 @@ A browser PWA: speak a question or look at a block of text, and get a short answ
 
 - **Screen to phone (no camera needed):** click "Share screen to phone". The browser's own picker lets you choose the whole screen, one window or one tab, and the phone shows it live. Tap the video on the phone for fullscreen. The browser shows its own sharing indicator while it's on. This works even when another app is using your camera, though gaze tracking then won't run.
 
+- **Desktop app (TeamViewer-style, view only):** `desktop/` is an Electron app that starts sharing the whole screen automatically when your approved phone connects, with an always-visible red "sharing" bar. See `desktop/README.md`.
+
 ## Run and test
 
 ```bash

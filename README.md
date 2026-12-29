@@ -33,6 +33,8 @@ Deploy: import the repo in Vercel, add the env var `GROQ_API_KEY`, deploy. Camer
 - The phone automatically reconnects when you switch back to it after using another app; iOS freezes backgrounded tabs, so there can be a 1-2 second "Reconnecting…" moment right when you return. A reconnect always wins over a stale old connection, so it won't get stuck looping.
 
 - **If the phone is on cellular data instead of the same Wi-Fi as the laptop**, the connection can get stuck at "connecting" forever on networks with strict NAT. A free public TURN relay (Open Relay Project) is now configured as a fallback, which covers most cases, but a flaky/overloaded free relay can still occasionally fail — if that becomes a real problem, the fix is a paid/dedicated TURN server.
+- **Build version** is stamped at the bottom of the page (e.g. "build v1.0.1") and bumped on every change, so you can tell at a glance whether a device is actually running the latest deploy versus a stale cached copy.
+- **Cancel button** appears next to the status while the phone is still trying to connect — click it to force a hard reconnect instead of waiting out the automatic retry timers.
 ## Honest limits
 
 - Gaze is coarse (roughly which paragraph, not which word), needs good light, and drifts if you move. Recalibrate when it does.

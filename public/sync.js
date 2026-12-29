@@ -125,10 +125,11 @@
   // ---------------- phone side ----------------
   function viewer(code, { onChat } = {}) {
     const $ = s => document.querySelector(s);
-    const vid = $('#vvideo'), map = $('#vmap'), dot = $('#vdot'), trail = $('#vtrail'), tctx = trail.getContext('2d'), status = $('#vstatus');
+    const vid = $('#vvideo'), map = $('#vmap'), dot = $('#vdot'), trail = $('#vtrail'), tctx = trail.getContext('2d'), status = $('#vstatus'), reconnBtn = $('#vReconnect');
     let denied = false, seenLayout = false, activeConn = null;
     let peer = null, layout = null, pts = [], blocksEl = new Map(), lastJSON = '', lastB = null, lastP = 0;
-    const setStatus = (t, ok) => { status.textContent = t; status.className = ok ? 'ok' : ''; };
+    const setStatus = (t, ok) => { status.textContent = t; status.className = ok ? 'ok' : ''; if (reconnBtn) reconnBtn.style.display = ok ? 'none' : ''; };
+    if (reconnBtn) reconnBtn.onclick = () => { waiting = false; try { peer && peer.destroy(); } catch (_) {} setStatus('Reconnecting\u2026'); connect(); };
 
     function fit() {
       if (!layout) return;

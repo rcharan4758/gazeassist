@@ -1,5 +1,5 @@
 const assert = require('assert');
-const { isQuestion, smooth, DwellTracker, makeLimiter } = require('../public/gaze-logic.js');
+const { isQuestion, smooth, DwellTracker, makeLimiter, speechStats } = require('../public/gaze-logic.js');
 
 assert(isQuestion('What is a thread dump?') && isQuestion('explain TLS') && isQuestion('is this right'));
 assert(!isQuestion('I went to the store') && !isQuestion('') && !isQuestion('ok'));
@@ -29,4 +29,9 @@ assert.strictEqual(r.id, null);
 
 const allow = makeLimiter(2, 1000);
 assert(allow('x', 0) && allow('x', 1) && !allow('x', 2) && allow('x', 1500) && allow('y', 2));
+const st = speechStats([{ text: 'So um I think we should, like, ship it.', t: 0 }, { text: 'You know, basically it is ready.', t: 27000 }]);
+assert.strictEqual(st.words, 15); assert.strictEqual(st.fillers, 4);   // um, like, you know, basically
+assert.strictEqual(st.fillerRate, 26.7); assert.strictEqual(st.wpm, 30);   // 15 words over (27s + 3s)
+assert.strictEqual(speechStats([{ text: 'Hello there.', t: 0 }]).wpm, null);
+assert.deepStrictEqual(speechStats([]).words, 0);
 console.log('logic ok');

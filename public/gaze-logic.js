@@ -44,6 +44,22 @@
     reset() { this.cur = null; this.fired = false; }
   }
 
+  const FILLERS = /\b(um+|uh+|erm?|you know|i mean|sort of|kind of|basically|actually|literally|like)\b/gi;
+
+  // Rough delivery metrics from timestamped transcript blocks [{text, t(ms)}].
+  function speechStats(blocks) {
+    const text = blocks.map(b => b.text).join(' ').trim();
+    const words = (text.match(/[A-Za-z0-9'’-]+/g) || []).length;
+    const fillers = (text.match(FILLERS) || []).length;
+    const sentences = Math.max(1, (text.match(/[.!?]+(\s|$)/g) || []).length || blocks.length);
+    let wpm = null;
+    if (blocks.length >= 2) {
+      const span = (blocks[blocks.length - 1].t - blocks[0].t) + 3000;  // last block's own duration is unknown
+      if (span > 0) wpm = Math.round(words / (span / 60000));
+    }
+    return { words, fillers, fillerRate: words ? +(fillers / words * 100).toFixed(1) : 0, avgSentence: +(words / sentences).toFixed(1), wpm };
+  }
+
   // Rolling per-session limiter for the serverless function.
   function makeLimiter(max, windowMs) {
     const hits = new Map();
@@ -56,5 +72,5 @@
     };
   }
 
-  return { isQuestion, smooth, DwellTracker, makeLimiter };
+  return { isQuestion, smooth, DwellTracker, makeLimiter, speechStats };
 });

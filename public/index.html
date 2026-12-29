@@ -43,6 +43,7 @@ textarea{width:100%;min-height:110px;background:#0f1218;color:var(--tx);border:1
     <select id="mode" title="Answer style"><option value="answer">Answer</option><option value="explain">Explain</option><option value="study">Study coach</option></select>
     <label class="tg"><input type="checkbox" id="autoQ"> auto-answer spoken questions</label>
     <label class="tg"><input type="checkbox" id="autoG"> auto-answer on 1.2s look</label>
+    <button id="bHeat">Heatmap</button><button id="bSense">Am I making sense?</button>
     <span class="pill" id="micP"><i class="dot"></i><span>mic off</span></span>
     <span class="pill" id="camP"><i class="dot"></i><span>camera off</span></span>
   </div>
@@ -59,9 +60,11 @@ textarea{width:100%;min-height:110px;background:#0f1218;color:var(--tx);border:1
   <div class="col">
     <h2>Answers</h2>
     <div class="note">Gaze only works on the blocks in this page: a browser cannot see other windows or tabs. The mic hears this device's microphone only. Speech recognition in Chrome sends audio to Google; blocks you ask about are sent to Groq. Nothing is stored.</div>
+    <div class="card" id="att"><div class="tiny">Attention: turn on gaze and look around. Time spent per block shows here.</div></div>
     <div id="out" class="col"></div>
   </div>
 </main>
+<canvas id="heat" style="position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:40;display:none"></canvas>
 <div id="dot"></div>
 <div id="cal"><div class="msg" id="calMsg"></div></div>
 <div id="vid"></div>

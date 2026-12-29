@@ -22,6 +22,10 @@ function call(req) {
   assert(seen.url.includes('groq.com')); assert(seen.opts.headers.Authorization === 'Bearer test-key');
   const sent = JSON.parse(seen.opts.body); assert.strictEqual(sent.messages.length, 3);
 
+  const co = await call({ method: 'POST', headers: { 'x-forwarded-for': '5.5.5.5' }, body: { text: 'we should ship it because', mode: 'coherence' } });
+  assert.strictEqual(co.body.mode, 'coherence');
+  assert(JSON.parse(seen.opts.body).messages[0].content.includes('Score: N/10'));
+
   global.fetch = async () => ({ ok: false, status: 500 });
   assert.strictEqual((await call({ method: 'POST', headers: { 'x-forwarded-for': '9.9.9.9' }, body: { text: 'hi there' } })).code, 502);
   global.fetch = async () => { throw new Error('net'); };

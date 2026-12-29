@@ -6,6 +6,7 @@ const allow = makeLimiter(30, 60_000);
 const MODES = {
   answer: 'Answer the question directly and accurately in 2-5 sentences. If it is ambiguous, say what you assumed. If you are not sure, say so.',
   explain: 'Explain the text in plain language for a learner. Define key terms. Keep it under 150 words.',
+  coherence: 'You review a speech transcript for whether it makes sense. It comes from automatic speech recognition, so ignore likely recognition errors and punctuation. Reply in this format: "Score: N/10" then one line on whether the main point is clear, then "Fix these first:" with at most 3 short bullets (rambling, missing steps, contradictions, unclear terms, no conclusion), then "Tighter version:" with a clear 2-4 sentence rewrite using only ideas the speaker actually said. Never add facts the speaker did not state.',
   study: 'Act as a study coach. Give the correct answer, a one-line reason, and one short follow-up question to test understanding.',
 };
 

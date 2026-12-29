@@ -1,9 +1,12 @@
 (() => {
   const $ = s => document.querySelector(s);
-  const { isQuestion, smooth, DwellTracker } = GazeLogic;
+  const { isQuestion, smooth, DwellTracker, speechStats } = GazeLogic;
   const state = { listening: false, gaze: false, calibrated: false, points: [], busy: false, lastAsked: new Map() };
   const dwell = new DwellTracker({ dwellMs: 1200, graceMs: 300 });
   let rec = null, blocks = 0;
+  const spoken = [];            // [{text, t}] transcript with timestamps
+  const attention = new Map();  // block id -> ms of gaze
+  let lastSample = 0, heatOn = false;
 
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const pill = (id, on, text) => { const p = $(id); p.classList.toggle('live', on); p.lastElementChild.textContent = text; };
@@ -56,6 +59,7 @@
         const t = ev.results[i][0].transcript.trim();
         if (!t) continue;
         $('#trEmpty')?.remove();
+        spoken.push({ text: t, t: Date.now() });
         const q = isQuestion(t);
         const el = addBlock($('#tr'), t, { question: q, top: true });
         if (q && $('#autoQ').checked) ask(t, el);
@@ -112,11 +116,53 @@
     const dot = $('#dot'); dot.style.display = 'block'; dot.style.left = p.x + 'px'; dot.style.top = p.y + 'px';
     const hit = document.elementFromPoint(p.x, p.y);
     const blk = hit && hit.closest && hit.closest('[data-block]');
+    const nowMs = performance.now(), dt = lastSample ? Math.min(250, nowMs - lastSample) : 0; lastSample = nowMs;
+    if (blk && dt) attention.set(blk.dataset.block, (attention.get(blk.dataset.block) || 0) + dt);
+    if (heatOn) paintHeat(p.x, p.y);
     const r = dwell.update(blk ? blk.dataset.block : null, performance.now());
     document.querySelectorAll('.block.gz').forEach(b => { if (b !== blk) { b.classList.remove('gz'); b.querySelector('.bar').style.width = '0'; } });
     if (blk) { blk.classList.add('gz'); blk.querySelector('.bar').style.width = (r.progress * 100) + '%'; }
     if (r.fire && blk && $('#autoG').checked) ask(blk.querySelector('p').textContent, blk);
   }
+
+  // ---------- what am I watching: heatmap + per-block attention ----------
+  const heat = $('#heat'), hctx = heat.getContext('2d');
+  function sizeHeat() { heat.width = innerWidth; heat.height = innerHeight; }
+  addEventListener('resize', () => { if (heatOn) sizeHeat(); });
+  function paintHeat(x, y) {
+    const g = hctx.createRadialGradient(x, y, 0, x, y, 46);
+    g.addColorStop(0, 'rgba(255,70,40,.10)'); g.addColorStop(1, 'rgba(255,70,40,0)');
+    hctx.fillStyle = g; hctx.fillRect(x - 46, y - 46, 92, 92);
+  }
+  $('#bHeat').onclick = () => {
+    heatOn = !heatOn; heat.style.display = heatOn ? 'block' : 'none'; $('#bHeat').classList.toggle('on', heatOn);
+    if (heatOn) { sizeHeat(); hctx.clearRect(0, 0, heat.width, heat.height); if (!state.gaze) alert('Turn on gaze first; the heatmap draws where you look.'); }
+  };
+  setInterval(() => {
+    if (!attention.size) return;
+    const rows = [...attention].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, ms]) => {
+      const el = document.querySelector('[data-block="' + id + '"] p'); if (!el) return '';
+      const t = el.textContent; return '<div class="tiny"><b>' + (ms / 1000).toFixed(1) + 's</b> ' + esc(t.length > 90 ? t.slice(0, 90) + '…' : t) + '</div>';
+    }).join('');
+    $('#att').innerHTML = '<div class="tiny" style="margin-bottom:4px">Where your eyes spent time (top blocks)</div>' + rows;
+  }, 1000);
+
+  // ---------- am I making sense ----------
+  $('#bSense').onclick = async () => {
+    if (spoken.length < 2) { alert('Say a few sentences first (start listening), then check.'); return; }
+    const st = speechStats(spoken);
+    const full = spoken.map(b => b.text).join(' ');
+    const text = full.length > 1900 ? full.slice(-1900) : full;
+    const card = document.createElement('div'); card.className = 'card ans';
+    const pace = st.wpm == null ? 'n/a' : st.wpm + ' wpm (rough)';
+    card.innerHTML = '<div class="qq">Speech check: ' + st.words + ' words, ' + st.fillers + ' possible filler words (' + st.fillerRate + '%), average sentence ' + st.avgSentence + ' words, pace ' + pace + '</div><div class="aa tiny">Reading it…</div>';
+    $('#out').prepend(card);
+    try {
+      const r = await fetch('/api/answer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, mode: 'coherence' }) });
+      const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Request failed');
+      card.querySelector('.aa').className = 'aa'; card.querySelector('.aa').textContent = j.answer;
+    } catch (e) { card.classList.add('err'); card.querySelector('.aa').textContent = e.message; }
+  };
 
   // ---------- calibration: click each dot 5 times, WebGazer learns from clicks ----------
   function calibrate() {
@@ -138,7 +184,7 @@
     const nb = $('#nb'); nb.innerHTML = '';
     $('#paste').value.split(/\n\s*\n/).map(s => s.trim()).filter(Boolean).slice(0, 40).forEach(t => addBlock(nb, t, { question: isQuestion(t) }));
   };
-  $('#bClear').onclick = () => { $('#nb').innerHTML = ''; $('#tr').innerHTML = ''; $('#out').innerHTML = ''; $('#paste').value = ''; state.lastAsked.clear(); };
+  $('#bClear').onclick = () => { spoken.length = 0; attention.clear(); $('#att').innerHTML = '<div class="tiny">Attention resets here.</div>'; hctx.clearRect(0, 0, heat.width, heat.height); $('#nb').innerHTML = ''; $('#tr').innerHTML = ''; $('#out').innerHTML = ''; $('#paste').value = ''; state.lastAsked.clear(); };
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 })();

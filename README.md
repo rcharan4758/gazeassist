@@ -6,6 +6,9 @@ A browser PWA: speak a question or look at a block of text, and get a short answ
 - **Look:** WebGazer estimates where you are looking from your webcam. Calibrate by clicking 9 dots 5 times. Resting your gaze on a block for 1.2 s selects it (optional auto-answer).
 - **Answer:** `api/answer.js` is a Vercel function that calls Groq (`GROQ_API_KEY`, optional `GROQ_MODEL`). Modes: Answer, Explain, Study coach. 30 requests per minute per IP.
 
+- **What am I watching:** a heatmap of where your gaze has been, plus a live list of which blocks got the most eye time.
+- **Am I making sense?:** after you speak, it shows words, possible filler words, sentence length and pace, then asks the model for a /10 clarity score, the top fixes and a tighter version that only uses ideas you actually said.
+
 ## Run and test
 
 ```bash
@@ -21,6 +24,7 @@ Deploy: import the repo in Vercel, add the env var `GROQ_API_KEY`, deploy. Camer
 - A browser cannot see other windows or tabs, so gaze only works on this page's own blocks. Paste material into "Screen notes" to look at it.
 - The mic only hears this device's microphone, not system or call audio.
 - Chrome's speech recognition sends audio to Google; blocks you ask about go to Groq. Nothing is stored by this app.
+- Pace is rough (it assumes about 3 seconds for the last sentence), and "like" is counted as a possible filler even when it's a real word.
 - Answers can be wrong. Check anything important.
 - The camera preview and the red "mic listening" pill are always visible by design.
 - Use it where AI help is allowed. Many interviews, exams and proctored tests prohibit it.

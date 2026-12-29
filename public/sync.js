@@ -25,39 +25,44 @@
     if (!window.Peer) await load(asset('peerjs.min.js'));
     if (!window.qrcode) await load(asset('qrcode.js'));
     const id = fixedId || newCode();
-    let peer = null, conn = null, lastG = 0, timer = null, url = '', stream = null, call = null, closed = false;
+    // Viewers are keyed by the device's own persistent token (not its PeerJS connection id, which is
+    // random and different on every reconnect). This lets several different devices watch at once, while
+    // the SAME device reconnecting (e.g. a phone waking from a long background freeze) replaces only its
+    // own old, stale connection rather than being blocked by it or disturbing anyone else watching.
+    const viewers = new Map();   // token -> { conn, call }
+    let peer = null, lastG = 0, timer = null, url = '', stream = null, closed = false;
     const base = () => viewerUrl || location.origin + location.pathname;
-    const sendRaw = m => { if (conn && conn.open) conn.send(m); };
-    const sendLayout = () => { if (conn && conn.open) sendRaw(Object.assign({ t: 'l' }, getLayout())); };
-    const startCall = () => { if (stream && conn && conn.open && !call) { call = peer.call(conn.peer, stream); call.on('close', () => { call = null; }); } };
+    const openViewers = () => [...viewers.values()].filter(v => v.conn && v.conn.open);
+    const sendRaw = m => { for (const v of openViewers()) v.conn.send(m); };
+    const sendLayout = () => sendRaw(Object.assign({ t: 'l' }, getLayout()));
+    const startCallFor = v => { if (stream && v.conn && v.conn.open && !v.call) { v.call = peer.call(v.conn.peer, stream); v.call.on('close', () => { v.call = null; }); } };
+    const report = () => onStatus({ state: viewers.size ? 'connected' : 'waiting', id, url, count: viewers.size });
 
     function create(tries) {
       peer = new Peer(id, peerOpts());
       peer.on('open', () => {
         url = base() + (base().includes('?') ? '&' : '?') + 'pair=' + id + brokerQuery();
         const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
-        onStatus({ state: 'waiting', id, url, svg: qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true }) });
+        onStatus({ state: 'waiting', id, url, svg: qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true }), count: 0 });
       });
       peer.on('connection', c => {
         let settled = false;
         c.on('data', async m => {
           if (!m || m.t !== 'hello' || settled) return;
           settled = true;
+          const tok = String(m.token || ('anon-' + Math.random()));
           let ok = true;
-          try { ok = approve ? await approve(String(m.token || '')) : true; } catch (_) { ok = false; }
+          try { ok = approve ? await approve(tok) : true; } catch (_) { ok = false; }
           if (!ok) { try { c.send({ t: 'denied' }); } catch (_) {} setTimeout(() => c.close(), 300); return; }
-          // A newly-approved connection replaces any existing one. There is only ever one owner phone here
-          // (others need a fresh Allow click), so a reconnect after a long freeze — where the old connection
-          // looks open but is actually dead (the phone froze it in the background) — just takes over cleanly
-          // instead of being blocked by a stale "already connected" check.
-          if (conn && conn !== c) { try { conn.close(); } catch (_) {} }
-          if (call) { try { call.close(); } catch (_) {} call = null; }
-          clearInterval(timer);
-          conn = c;
-          onStatus({ state: 'connected', id, url }); sendLayout(); timer = setInterval(sendLayout, 2000); startCall();
+          const old = viewers.get(tok);
+          if (old) { if (old.call) try { old.call.close(); } catch (_) {} if (old.conn && old.conn !== c) try { old.conn.close(); } catch (_) {} }
+          const v = { conn: c, call: null };
+          viewers.set(tok, v);
+          report(); sendLayout(); clearInterval(timer); timer = setInterval(sendLayout, 2000); startCallFor(v);
         });
         c.on('close', () => {
-          if (conn === c) { conn = null; call = null; clearInterval(timer); if (!closed) onStatus({ state: 'waiting', id, url }); }
+          for (const [tok, v] of viewers) if (v.conn === c) { viewers.delete(tok); break; }
+          if (!closed) { if (!viewers.size) clearInterval(timer); report(); }
         });
       });
       peer.on('error', e => {
@@ -73,11 +78,12 @@
     return {
       sendGaze(m) { const n = performance.now(); if (n - lastG < 66) return; lastG = n; sendRaw(Object.assign({ t: 'g' }, m)); },
       sendLayout,
-      startShare(st) { stream = st; call = null; startCall(); st.getVideoTracks()[0].addEventListener('ended', () => this.stopShare()); },
-      stopShare() { if (call) call.close(); call = null; if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; sendRaw({ t: 's', on: false }); },
+      startShare(st) { stream = st; for (const v of viewers.values()) startCallFor(v); st.getVideoTracks()[0].addEventListener('ended', () => this.stopShare()); },
+      stopShare() { for (const v of viewers.values()) if (v.call) try { v.call.close(); } catch (_) {} if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; sendRaw({ t: 's', on: false }); },
       sharing() { return !!stream; },
-      connected() { return !!(conn && conn.open); },
-      disconnectPhone() { if (conn) try { conn.close(); } catch (_) {} },
+      connected() { return openViewers().length > 0; },
+      viewerCount() { return openViewers().length; },
+      disconnectPhone() { for (const v of viewers.values()) try { v.conn.close(); } catch (_) {} },
       close() { closed = true; clearInterval(timer); try { peer.destroy(); } catch (_) {} },
     };
   }

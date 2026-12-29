@@ -177,7 +177,10 @@
   new MutationObserver(pushLayout).observe(document.querySelector('main'), { childList: true, subtree: true });
   function pairUI(st) {
     if (st.svg) $('#pqr').innerHTML = st.svg;
-    $('#pst').textContent = st.state === 'connected' ? 'Phone connected. You can close this window.' : st.state === 'error' ? 'Pairing problem: ' + st.message : 'Scan with your phone camera and open the link.';
+    const n = st.count || 0;
+    $('#pst').textContent = st.state === 'connected' ? (n + (n === 1 ? ' device connected' : ' devices connected') + '. You can add more, or close this window.')
+      : st.state === 'error' ? 'Pairing problem: ' + st.message : 'Scan with a camera, or type the code on another device and tap Join.';
+    $('#pcodeBare').innerHTML = st.id ? ('Code: <b>' + esc(st.id) + '</b>') : '';
     $('#pcode').textContent = st.url || '';
     pill('#camP', state.gaze, state.gaze ? 'camera on' : 'camera off');
     $('#bPair').classList.toggle('on', st.state === 'connected');
@@ -186,6 +189,23 @@
     if (link) { $('#pair').style.display = 'flex'; return; }
     try { link = await GaSync.host({ onStatus: pairUI, getLayout }); $('#pair').style.display = 'flex'; } catch (e) { alert('Could not start pairing: ' + e.message); }
   };
+
+  // ---------- join another device's share by typing its pairing code (no QR needed) ----------
+  function codeFromInput(v) {
+    v = v.trim(); if (!v) return null;
+    const m = v.match(/[?&]pair=([^&]+)/); if (m) return decodeURIComponent(m[1]);
+    return /^[A-Za-z0-9_-]{4,64}$/.test(v) ? v : null;
+  }
+  $('#bJoin').onclick = () => {
+    const code = codeFromInput($('#joinCode').value);
+    if (!code) { alert('Enter the pairing code shown on the other device, or paste its full link.'); return; }
+    location.href = location.origin + location.pathname + '?pair=' + encodeURIComponent(code) + brokerQueryFromLocation();
+  };
+  $('#joinCode').addEventListener('keydown', e => { if (e.key === 'Enter') $('#bJoin').click(); });
+  function brokerQueryFromLocation() {
+    const p = new URLSearchParams(location.search);
+    return p.get('ph') ? '&ph=' + encodeURIComponent(p.get('ph')) + '&pp=' + (p.get('pp') || 443) + '&pa=' + encodeURIComponent(p.get('pa') || '/') + '&ps=' + (p.get('ps') || 1) : '';
+  }
   // ---------- share the laptop screen (no camera needed) ----------
   async function ensureLink() { if (!link) link = await GaSync.host({ onStatus: pairUI, getLayout }); return link; }
   $('#bShare').onclick = async () => {

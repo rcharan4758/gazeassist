@@ -137,6 +137,25 @@
     }
     let waiting = false;
     function retry() { if (waiting) return; waiting = true; try { peer.destroy(); } catch (_) {} setTimeout(() => { waiting = false; connect(); }, 3000); }
+
+    // iOS (and most mobile browsers) freeze a backgrounded tab's connections. There is no reliable
+    // "connection dropped" event for that case, so instead: whenever the page becomes visible again,
+    // force a fresh connection. A stale-but-still-open peer looks fine to the code but carries no live media.
+    let lastHidden = 0;
+    function resume() {
+      if (!document.hidden) {
+        const wasBackgroundedAWhile = lastHidden && (Date.now() - lastHidden) > 2000;
+        if (wasBackgroundedAWhile || !peer || peer.destroyed || peer.disconnected) {
+          setStatus('Reconnecting…');
+          try { peer && peer.destroy(); } catch (_) {}
+          waiting = false; connect();
+        }
+      } else lastHidden = Date.now();
+    }
+    document.addEventListener('visibilitychange', resume);
+    addEventListener('pageshow', resume);
+    addEventListener('focus', resume);
+
     addEventListener('resize', fit);
     connect();
   }

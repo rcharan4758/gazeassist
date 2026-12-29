@@ -1,4 +1,4 @@
-# GazeAssist v1.0.5
+# GazeAssist v1.0.6
 
 ## Fixing phone pairing
 
@@ -8,13 +8,13 @@ The updated web app tries the configured Render signaling broker first, then Pee
 
 1. Replace your repository files with these files and push. Vercel will deploy the web frontend as before (keep your existing API key).
 2. If you use the separate Render broker, redeploy it with **Root Directory: server**, **Build: npm ci**, **Start: npm start**, **Health Check Path: /**. The included render.yaml uses Node 22 and the server dependency is updated to PeerJS 1.0.2 with ws 8.
-3. Open the updated app on both devices, refresh and check **build v1.0.5** at the bottom. If an installed PWA displays an old build, close it, clear the site cache/service worker from its browser and reopen it.
+3. Open the updated app on both devices, refresh and check **build v1.0.6** at the bottom. If an installed PWA displays an old build, close it, clear the site cache/service worker from its browser and reopen it.
 4. On the laptop choose Start screen share, select the screen, and accept the browser share dialog. Wait until the badge says Waiting for a device, then Show QR. On the phone scan it or type the exact code. Keep the laptop tab open; the phone should display Connected: showing the laptop screen.
 5. Test on the same Wi-Fi first. Render free services can sleep and need around a minute to wake; visit the broker URL before starting a share if you prefer Render. Its root should return a PeerJS Server JSON response. A cloud fallback changes the code, so use the new one.
 
 For custom broker deployments, set OWN_BROKER_HOST near the top of public/sync.js to your actual hostname before deploying. A custom query-string broker override is also supported for local development (both devices must use the override for manual entry; QR/full links carry it). Never expose secret TURN API keys in browser code. Existing public TURN relays are best-effort only: if pairing succeeds but the picture is unavailable on strict Wi-Fi/cellular/VPN, configure a reliable TURN service with appropriately scoped client credentials or test on the same Wi-Fi. Neither signaling server is a video relay.
 
-Local regression tests: npm ci && npm test. For a browser WebRTC test run the broker (cd server && npm ci && npm start) and the app (node tests/serve_dev.js from root) in separate terminals, then CHROME_BIN=/path/to/chrome python3 tests/e2e_pairing_fixed.py with Python Playwright installed. The video test uses a synthetic screen instead of capturing a real desktop.
+Local regression tests: npm ci && npm test. For the background/resume browser UI regression (simulated PeerJS transport), start the app with node tests/serve_dev.js and run CHROME_BIN=/path/to/chrome python3 tests/e2e_resume_ui.py. For a browser WebRTC test run the broker (cd server && npm ci && npm start) and the app (node tests/serve_dev.js from root) in separate terminals, then CHROME_BIN=/path/to/chrome python3 tests/e2e_pairing_fixed.py with Python Playwright installed. The video test uses a synthetic screen instead of capturing a real desktop.
 
 
 A browser PWA: speak a question or look at a block of text, and get a short answer. Built for studying, learning and hands-free use.
@@ -47,11 +47,11 @@ node tests/serve_dev.js       # local server on :8765 with a stubbed model
 
 Deploy: import the repo in Vercel, add the env var `GROQ_API_KEY`, deploy. Camera and mic need https (Vercel provides it) or localhost.
 
-- The phone automatically reconnects when you switch back to it after using another app; iOS freezes backgrounded tabs, so there can be a 1-2 second "Reconnecting…" moment right when you return. A reconnect always wins over a stale old connection, so it won't get stuck looping.
+- When a viewer moves to the background, it closes its local connection without stopping the web laptop capture. On returning, it reconnects using the same code and device token. A foreground heartbeat watchdog also detects silent disconnections, and the Reconnect button is always available. If iOS relaunches at the home screen, tap Resume last connection (available for 12 hours following a successful pairing). Leave or Forget clears that saved link. Older sessions that have been stopped on the laptop cannot be resumed; scan a new QR. iOS can suspend background tabs, so video and chat are not guaranteed while the viewer is in the background.
 
 - **If the phone is on cellular data instead of the same Wi-Fi as the laptop**, the connection can get stuck at "connecting" forever on networks with strict NAT. A free public TURN relay (Open Relay Project) is now configured as a fallback, which covers most cases, but a flaky/overloaded free relay can still occasionally fail — if that becomes a real problem, the fix is a paid/dedicated TURN server.
 - **Build version** is stamped at the bottom of the page (e.g. "build v1.0.1") and bumped on every change, so you can tell at a glance whether a device is actually running the latest deploy versus a stale cached copy.
-- **Cancel button** appears next to the status while the phone is still trying to connect — click it to force a hard reconnect instead of waiting out the automatic retry timers.
+- **Reconnect button** always appears in the viewer — tap it to create a fresh connection to the same laptop, even when the status previously said Connected.
 - **Self-hosted signaling broker (`server/`)**: the app tries the configured Render broker first, with PeerJS Cloud as fallback for newly created sessions. That's a shared community service with no uptime guarantee — it can work fine one day and be flaky the next, with nothing in the app itself having changed. `server/` is a tiny Node broker you can deploy yourself (e.g. one-click on Render via the included `render.yaml`) so reliability no longer depends on a third party. Once deployed, set `OWN_BROKER_HOST` near the top of `public/sync.js` to its hostname (e.g. `gazeassist-broker.onrender.com`) and redeploy the web app. Keep the hostname set to the actual Render broker; new web sessions can fall back to cloud if it is unavailable.
 ## Honest limits
 

@@ -213,7 +213,7 @@
   }
 
   // ---------------- phone side ----------------
-  function viewer(code, { onChat } = {}) {
+  function viewer(code, { onChat, onConnected } = {}) {
     const $ = s => document.querySelector(s);
     const deviceToken = token();
     const vid = $('#vvideo'), map = $('#vmap'), dot = $('#vdot'), trail = $('#vtrail'), tctx = trail.getContext('2d'), status = $('#vstatus'), reconnBtn = $('#vReconnect');
@@ -221,37 +221,45 @@
     let peer = null, layout = null, pts = [], blocksEl = new Map(), lastJSON = '', lastB = null, lastP = 0;
     let generation=0, retryTimer=null, phaseTimer=null, warnTimer=null, mediaTimer=null, activeCall=null, connecting=false;
     let screenExpected=false, mediaRetries=0, retryCount=0;
-    const setStatus = (t, ok) => { status.textContent = t; status.className = ok ? 'ok' : ''; if (reconnBtn) {reconnBtn.style.display = ok ? 'none' : '';reconnBtn.textContent=connecting?'Reconnect':'Retry';} };
+    let suspended=false, lastContact=0, lastTick=Date.now(), played=false, unhealthySince=null;
+    let lastVideoTime=0, lastVideoProgress=Date.now();
+    const foreground=()=>!suspended&&!document.hidden;
+    const setStatus = (t, ok) => { status.textContent = t; status.className = ok ? 'ok' : ''; if (reconnBtn) {reconnBtn.style.display = '';reconnBtn.textContent=ok||connecting?'Reconnect':'Retry';} };
     const clearPhase = ()=>{clearTimeout(phaseTimer);clearTimeout(warnTimer);};
     const clearMedia = ()=>clearTimeout(mediaTimer);
     function dropMedia() {
-      clearMedia();
+      clearMedia();played=false;unhealthySince=null;vid.onplaying=null;
       const old=activeCall;activeCall=null;
       if(old)try{old.close();}catch(_){}
       vid.pause?.();vid.srcObject=null;vid.style.display='none';map.parentElement.style.display='';
     }
     function dispose(){
       ++generation;clearPhase();clearMedia();clearTimeout(retryTimer);retryTimer=null;
-      const p=peer;peer=null;activeConn=null;dropMedia();connecting=false;seenLayout=false;
+      const p=peer;peer=null;activeConn=null;dropMedia();connecting=false;seenLayout=false;lastContact=0;
       if(p)try{p.destroy();}catch(_){}
     }
     function retry(message, automatic=true){
       dispose();setStatus(message,false);
+      if(!foreground())return;
       if(automatic&&!denied&&retryCount<3){
         const wait=3000*(++retryCount);
-        retryTimer=setTimeout(()=>{retryTimer=null;connect('Reconnecting…');},wait);
+        retryTimer=setTimeout(()=>{retryTimer=null;if(foreground())connect('Reconnecting…');},wait);
       }
     }
-    if(reconnBtn)reconnBtn.onclick=()=>{denied=false;retryCount=0;dispose();connect('Reconnecting…');};
+    function restart(label){
+      if(!foreground()||denied)return;
+      retryCount=0;lastTick=Date.now();connect(label||'Reconnecting to laptop…');
+    }
+    if(reconnBtn)reconnBtn.onclick=()=>{denied=false;restart();};
     function watchMedia(serial){
       clearMedia();
       mediaTimer=setTimeout(()=>{
-        if(generation!==serial||!screenExpected||vid.videoWidth>0&&vid.srcObject)return;
+        if(generation!==serial||!foreground()||!screenExpected||played)return;
         if(mediaRetries<2&&activeConn?.open){
           mediaRetries++;dropMedia();setStatus('Screen video is slow. Retrying the media connection…');
           try{activeConn.send({t:'media-retry'});}catch(_){}
           watchMedia(serial);
-        }else{connecting=false;setStatus('Laptop connected, but screen video is blocked or unavailable. Try the same Wi-Fi or check TURN, then Retry.');}
+        }else{connecting=false;retry('Screen video unavailable. Reconnecting to the same laptop…');}
       },12000);
     }
 
@@ -283,7 +291,7 @@
       pts.forEach((q, i) => { tctx.fillStyle = 'rgba(239,107,107,' + (i / pts.length * .5) + ')'; tctx.beginPath(); tctx.arc(q.x, q.y, 7, 0, 6.3); tctx.fill(); });
     }
     async function connect(label) {
-      if(denied)return;
+      if(denied||!foreground())return;
       dispose();
       const serial=generation;
       connecting=true;seenLayout=false;screenExpected=false;mediaRetries=0;
@@ -303,17 +311,17 @@
         call.on('stream',st=>{
           if(!valid()||activeCall!==call)return;
           vid.srcObject=st;vid.style.display='block';map.parentElement.style.display='none';
-          vid.play().catch(()=>{setStatus('Tap the video to play the shared screen.',false);});
+          vid.play().catch(()=>{if(valid()&&activeCall===call){clearMedia();setStatus('Tap the video to play the shared screen, or tap Reconnect.',false);}});
         });
         const playing=()=>{
           if(!valid()||activeCall!==call)return;
-          clearMedia();connecting=false;mediaRetries=0;retryCount=0;
+          clearMedia();played=true;lastVideoTime=vid.currentTime||0;lastVideoProgress=Date.now();connecting=false;mediaRetries=0;retryCount=0;
           setStatus('Connected: showing the laptop screen',true);
         };
         vid.onplaying=playing;
         call.on('close',()=>{
           if(!valid()||activeCall!==call)return;
-          activeCall=null;vid.srcObject=null;vid.style.display='none';map.parentElement.style.display='';
+          activeCall=null;dropMedia();
           if(screenExpected){setStatus('Screen video disconnected. Trying again…');watchMedia(serial);}
           else setStatus('Screen sharing stopped. Gaze map only.',true);
         });
@@ -335,16 +343,17 @@
         });
         c.on('data',m=>{
           if(!valid()||activeConn!==c||!m)return;
+          lastContact=Date.now();
           if(m.t==='denied'){denied=true;retry('The laptop did not approve this phone.',false);return;}
           if(m.t==='l'){
             const first=!seenLayout;
-            if(first){seenLayout=true;clearPhase();retryCount=0;connecting=false;}
+            if(first){seenLayout=true;clearPhase();connecting=false;if(onConnected)try{onConnected();}catch(_){}}
             draw(m);
             if(typeof m.sharing==='boolean'){
               const changed=screenExpected!==m.sharing;screenExpected=m.sharing;
               if(screenExpected&&(first||changed)&&!vid.srcObject){setStatus('Laptop connected. Waiting for screen video…');watchMedia(serial);}
-              if(!screenExpected&&(first||changed)){dropMedia();setStatus('Connected: showing where the laptop user is looking',true);}
-            }else if(first&&!vid.srcObject)setStatus('Connected: showing where the laptop user is looking',true);
+              if(!screenExpected&&(first||changed)){retryCount=0;dropMedia();setStatus('Connected: showing where the laptop user is looking',true);}
+            }else if(first&&!vid.srcObject){retryCount=0;setStatus('Connected: showing where the laptop user is looking',true);}
           }else if(m.t==='g')gaze(m);
           else if(m.t==='c'&&onChat){try{onChat({text:m.text,from:m.from});}catch(_){}}
           else if(m.t==='s'){
@@ -363,20 +372,50 @@
       });
       current.on('disconnected',()=>{if(valid())retry('Connection service disconnected. Trying again…');});
     }
-    let lastHidden=0;
-    function resume(){
-      if(document.hidden){lastHidden=Date.now();return;}
-      const gap=lastHidden && Date.now()-lastHidden>2000;lastHidden=0;
-      if(!denied && (gap || (!connecting&&!retryTimer&&(!peer||peer.destroyed||peer.disconnected)))) {
-        retryCount=0;connect('Reconnecting…');
-      }
+    // iOS freezes JavaScript/WebRTC when Safari or the installed web app is backgrounded.
+    // Discard the old viewer completely, but retain the pairing code and approved device token.
+    // The laptop's registration and capture remain untouched.
+    function suspend(){
+      if(suspended)return;
+      suspended=true;dispose();
+      if(!denied)setStatus('Paused while in background. Returning will reconnect.');
     }
-    document.addEventListener('visibilitychange',resume);
-    addEventListener('pageshow',resume);
-    addEventListener('focus',resume);
+    function resume(force=false){
+      if(document.hidden)return;
+      const wasSuspended=suspended, missedFreeze=Date.now()-lastTick>12000;
+      suspended=false;lastTick=Date.now();
+      if(!denied&&(wasSuspended||force||missedFreeze||(!connecting&&!retryTimer&&(!peer||peer.destroyed||peer.disconnected))))restart();
+    }
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend();else resume();});
+    addEventListener('pagehide',suspend);
+    addEventListener('pageshow',e=>resume(!!e.persisted&&!connecting));
+    addEventListener('focus',()=>resume());
+    addEventListener('online',()=>{if(!document.hidden&&!denied){suspended=false;restart('Network restored. Reconnecting…');}});
+    addEventListener('offline',()=>{if(!document.hidden&&!denied){dispose();setStatus('Network offline. Waiting for connection…');}});
+    // Safari may leave a zombie channel marked open after a lock or network change.
+    // The host sends a layout heartbeat every 2s, so don't trust PeerJS's open flags alone.
+    setInterval(()=>{
+      const now=Date.now(), gap=now-lastTick;lastTick=now;
+      if(document.hidden){suspend();return;}
+      if(suspended){resume();return;}
+      if(denied||window.navigator?.onLine===false)return;
+      if(gap>12000){restart('App resumed. Reconnecting…');return;}
+      if(seenLayout&&(!activeConn?.open||!peer||peer.destroyed||peer.disconnected||now-lastContact>12000)){
+        restart('Laptop connection went quiet. Reconnecting…');return;
+      }
+      if(seenLayout&&screenExpected&&played&&vid.srcObject){
+        const track=vid.srcObject.getVideoTracks?.()[0];
+        if(vid.currentTime!==lastVideoTime){lastVideoTime=vid.currentTime;lastVideoProgress=now;}
+        const unhealthy=vid.paused||track?.muted||track?.readyState==='ended';
+        if(unhealthy){
+          if(unhealthySince===null){unhealthySince=now;try{vid.play().catch(()=>{});}catch(_){}}
+          else if(now-unhealthySince>6000&&now-lastVideoProgress>6000)restart('Screen video paused. Reconnecting…');
+        }else unhealthySince=null;
+      }
+    },3000);
 
     addEventListener('resize', fit);
-    connect();
+    if(document.hidden)suspend();else connect();
     return { sendChat(text) { text = String(text || '').slice(0, 2000); if (text && activeConn && activeConn.open) activeConn.send({ t: 'c', text }); } };
   }
 

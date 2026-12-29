@@ -32,6 +32,13 @@
   }
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  // A home-screen PWA can be relaunched at / rather than its last QR route.
+  // Remember only a successful same-origin pairing, and offer an explicit resume action.
+  const lastPairKey='ga-last-viewer';
+  function rememberPair(){
+    try{localStorage.setItem(lastPairKey,JSON.stringify({url:location.href,at:Date.now()}));}catch(_){}
+  }
+  function forgetPair(){try{localStorage.removeItem(lastPairKey);}catch(_){}}
   if (GaSync.pairCode) {
     document.body.classList.add('viewer-mode');
     let vChatOpen = false, vChatMin = false, vUnread = 0;
@@ -42,11 +49,13 @@
       vchatMsgsEl.append(d); vchatMsgsEl.scrollTop = vchatMsgsEl.scrollHeight;
     }
     const vlink = GaSync.viewer(GaSync.pairCode, {
+      onConnected:rememberPair,
       onChat({ text }) {
         vAddMsg(text, false);
         if (!vChatOpen || vChatMin) { vUnread++; vchatUnreadEl.style.display = 'inline-flex'; vchatUnreadEl.textContent = vUnread; }
       }
     });
+    $('#vLeave').onclick=()=>{forgetPair();location.href=location.origin+location.pathname;};
     $('#vbChat').onclick = () => {
       vChatOpen = !vChatOpen;
       if (vChatOpen) { vChatMin = false; vchatEl.classList.remove('min'); vchatTabEl.textContent = '\u203a'; }
@@ -69,6 +78,15 @@
     $('#vchatFloat').onclick = makeFloater('vchat', 'vchatAnchor', 'vchatTab', () => { vChatMin = false; });
     return;
   }
+
+  try {
+    const saved=JSON.parse(localStorage.getItem(lastPairKey)||'null');
+    const url=saved&&new URL(saved.url);
+    if(url&&url.origin===location.origin&&Date.now()-saved.at<12*60*60*1000&&/^[a-zA-Z0-9_-]{4,64}$/.test(url.searchParams.get('pair')||'')){
+      $('#resumePair').style.display='';$('#resumePair').onclick=()=>{location.href=url.href;};
+      $('#forgetPair').style.display='';$('#forgetPair').onclick=()=>{forgetPair();$('#resumePair').style.display='none';$('#forgetPair').style.display='none';};
+    } else if(saved)forgetPair();
+  } catch(_){forgetPair();}
 
   // ---------- scan a QR code with the camera, instead of the system Camera app ----------
   let scanStream = null, scanTimer = null;

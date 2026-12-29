@@ -1,4 +1,4 @@
-const CACHE = 'gazeassist-v1.0.5';
+const CACHE = 'gazeassist-v1.0.6';
 const SHELL = ['/', '/app.js', '/gaze-logic.js', '/manifest.json', '/icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('gazeassist-') && k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });

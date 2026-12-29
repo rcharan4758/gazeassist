@@ -7,5 +7,6 @@ with sync_playwright() as p:
     url = lap.inner_text("#pcode")
     ph = b.new_context().new_page(); ph.goto(url)
     ph.wait_for_function("document.querySelector('#vstatus').textContent.includes('Connected')", timeout=20000)
-    print("Cancel button hidden once connected:", not ph.is_visible("#vReconnect"))
+    assert ph.is_visible("#vReconnect")
+    print("Reconnect button available after connection")
     b.close()

@@ -162,19 +162,29 @@
       setStatus('Connecting to laptop…');
       if (!window.Peer) { try { await load('/vendor/peerjs.min.js'); } catch (e) { setStatus(e.message); return; } }
       peer = new Peer(undefined, peerOpts());
+      // If the connection service itself never responds (some Wi-Fi/cellular networks silently block
+      // it rather than refusing outright), PeerJS can sit forever with no 'open' and no 'error' event,
+      // so this page would otherwise be stuck on "Connecting…" with no feedback at all. Give it a
+      // bounded wait, then say so plainly and retry, instead of hanging silently.
+      const stall = setTimeout(() => {
+        setStatus('Still trying to reach the connection service. If this keeps happening, try switching the phone between Wi-Fi and cellular data \u2014 some networks block it.');
+        retry();
+      }, 9000);
+      const clearStall = () => clearTimeout(stall);
       peer.on('call', c => {
         c.answer();
         c.on('stream', st => { vid.srcObject = st; vid.style.display = 'block'; map.parentElement.style.display = 'none'; vid.play().catch(() => {}); setStatus('Connected: showing the laptop screen', true); });
         c.on('close', () => { vid.style.display = 'none'; map.parentElement.style.display = ''; vid.srcObject = null; setStatus('Screen sharing stopped. Gaze map only.', true); });
       });
       peer.on('open', () => {
+        clearStall();
         const c = peer.connect(code, { reliable: true });
         activeConn = c;
         c.on('open', () => { c.send({ t: 'hello', token: token() }); setStatus('Waiting for the laptop to approve this phone…'); });
         c.on('data', m => { if (m && m.t === 'denied') { denied = true; setStatus('The laptop did not approve this phone.'); return; } if (m && m.t === 'l') { if (!seenLayout) { seenLayout = true; setStatus('Connected: showing where the laptop user is looking', true); } draw(m); } else if (m && m.t === 'g') gaze(m); else if (m && m.t === 'c') { if (onChat) try { onChat({ text: m.text, from: m.from }); } catch (_) {} } else if (m && m.t === 's' && !m.on) { vid.style.display = 'none'; map.parentElement.style.display = ''; vid.srcObject = null; } });
         c.on('close', () => { if (activeConn === c) activeConn = null; if (denied) return; setStatus('Disconnected. Reconnecting…'); retry(); });
       });
-      peer.on('error', e => { setStatus(e.type === 'peer-unavailable' ? 'Laptop not found. Keep the pairing window open on the laptop.' : 'Connection problem: ' + e.type); retry(); });
+      peer.on('error', e => { clearStall(); setStatus(e.type === 'peer-unavailable' ? 'Laptop not found. Keep the pairing window open on the laptop.' : 'Connection problem: ' + e.type); retry(); });
     }
     let waiting = false;
     function retry() { if (waiting) return; waiting = true; try { peer.destroy(); } catch (_) {} setTimeout(() => { waiting = false; connect(); }, 3000); }

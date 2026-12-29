@@ -51,20 +51,21 @@ body.viewer-mode header,body.viewer-mode main,body.viewer-mode #heat{display:non
   <div class="row">
     <button id="bScan" class="pri">Scan QR to view a screen</button>
     <span class="row" style="gap:4px"><input id="joinCode" placeholder="or type a pairing code" style="width:190px"><button id="bJoin">Join</button></span>
-    <button id="bMic" class="pri">Start listening</button>
-    <button id="bGaze">Turn on gaze</button>
-    <button id="bCal" disabled>Calibrate</button>
-    <select id="mode" title="Answer style"><option value="answer">Answer</option><option value="explain">Explain</option><option value="study">Study coach</option></select>
-    <label class="tg"><input type="checkbox" id="autoQ"> auto-answer spoken questions</label>
-    <label class="tg"><input type="checkbox" id="autoG"> auto-answer on 1.2s look</label>
-    <button id="bHeat">Heatmap</button><button id="bPair">Pair phone</button><button id="bShare">Share screen to phone</button><button id="bSense">Am I making sense?</button>
+    <!-- Hidden for now while we focus on screen share — nothing removed, just not shown. Drop the style="display:none" to bring any of these back. -->
+    <button id="bMic" class="pri" style="display:none">Start listening</button>
+    <button id="bGaze" style="display:none">Turn on gaze</button>
+    <button id="bCal" disabled style="display:none">Calibrate</button>
+    <select id="mode" title="Answer style" style="display:none"><option value="answer">Answer</option><option value="explain">Explain</option><option value="study">Study coach</option></select>
+    <label class="tg" style="display:none"><input type="checkbox" id="autoQ"> auto-answer spoken questions</label>
+    <label class="tg" style="display:none"><input type="checkbox" id="autoG"> auto-answer on 1.2s look</label>
+    <button id="bHeat" style="display:none">Heatmap</button><button id="bPair">Pair phone</button><button id="bShare">Start screen share</button><button id="bSense" style="display:none">Am I making sense?</button>
     <button id="bChat">Chat<span id="chatUnread" class="pill" style="display:none;margin-left:4px;padding:1px 6px;border-color:var(--bad);color:var(--bad)"></span></button>
     <label class="tg"><input type="checkbox" id="mouseG"> mouse as gaze (try without camera)</label>
     <span class="pill" id="micP"><i class="dot"></i><span>mic off</span></span>
     <span class="pill" id="camP"><i class="dot"></i><span>camera off</span></span>
   </div>
 </header>
-<main>
+<main style="display:none"> <!-- Hidden for now while we focus on screen share — drop the style to bring it back. -->
   <div class="col">
     <h2>Transcript (what you say)</h2>
     <div id="tr" class="col"><div class="note" id="trEmpty">Start listening and speak. Each sentence becomes a block. Tap a block, or look at it, to get an answer.</div></div>

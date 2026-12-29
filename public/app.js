@@ -1,37 +1,71 @@
 (() => {
   const $ = s => document.querySelector(s);
+
+  // ---------- "float" a chat box into its own always-on-top window (desktop Chrome/Edge only), so it
+  // stays visible across other tabs and other apps, not just scrolled content on this page ----------
+  function makeFloater(elId, anchorId, tabId, onToggle) {
+    let pipWin = null;
+    return async function toggle() {
+      if (pipWin) { pipWin.close(); return; }   // pagehide below does the actual cleanup
+      if (!('documentPictureInPicture' in window)) {
+        alert('Floating the chat needs desktop Chrome or Edge \u2014 this browser or device can\u2019t do it.');
+        return;
+      }
+      const el = document.getElementById(elId), anchor = document.getElementById(anchorId), tabBtn = document.getElementById(tabId);
+      try { pipWin = await documentPictureInPicture.requestWindow({ width: 300, height: 420 }); }
+      catch (e) { pipWin = null; return; }   // user dismissed the permission/picker
+      const style = document.querySelector('style');
+      if (style) pipWin.document.head.append(style.cloneNode(true));
+      Object.assign(pipWin.document.body.style, { margin: '0', background: '#0f1115' });
+      el.classList.add('chat-pip'); el.classList.remove('min'); el.style.display = 'flex';
+      if (tabBtn) tabBtn.style.display = 'none';
+      if (onToggle) onToggle(false);
+      pipWin.document.body.append(el);
+      pipWin.addEventListener('pagehide', () => {
+        pipWin = null;
+        el.classList.remove('chat-pip');
+        anchor.insertAdjacentElement('afterend', el);
+        if (tabBtn) tabBtn.style.display = '';
+        if (onToggle) onToggle(true);
+      }, { once: true });
+    };
+  }
+
   if (GaSync.pairCode) {
     document.body.classList.add('viewer-mode');
     let vChatOpen = false, vChatMin = false, vUnread = 0;
+    // Captured once, not re-looked-up each call — see the note by the laptop-side chat code for why.
+    const vchatEl = $('#vchat'), vchatMsgsEl = $('#vchatMsgs'), vchatInputEl = $('#vchatInput'), vchatUnreadEl = $('#vchatUnread'), vchatTabEl = $('#vchatTab');
     function vAddMsg(text, mine) {
       const d = document.createElement('div'); d.className = 'cm ' + (mine ? 'me' : 'them'); d.textContent = text;
-      const box = $('#vchatMsgs'); box.append(d); box.scrollTop = box.scrollHeight;
+      vchatMsgsEl.append(d); vchatMsgsEl.scrollTop = vchatMsgsEl.scrollHeight;
     }
     const vlink = GaSync.viewer(GaSync.pairCode, {
       onChat({ text }) {
         vAddMsg(text, false);
-        if (!vChatOpen || vChatMin) { vUnread++; $('#vchatUnread').style.display = 'inline-flex'; $('#vchatUnread').textContent = vUnread; }
+        if (!vChatOpen || vChatMin) { vUnread++; vchatUnreadEl.style.display = 'inline-flex'; vchatUnreadEl.textContent = vUnread; }
       }
     });
     $('#vbChat').onclick = () => {
       vChatOpen = !vChatOpen;
-      if (vChatOpen) { vChatMin = false; $('#vchat').classList.remove('min'); $('#vchatTab').textContent = '\u203a'; }
-      $('#vchat').style.display = vChatOpen ? 'flex' : 'none';
-      if (vChatOpen) { vUnread = 0; $('#vchatUnread').style.display = 'none'; $('#vchatInput').focus(); }
+      if (vChatOpen) { vChatMin = false; vchatEl.classList.remove('min'); vchatTabEl.textContent = '\u203a'; }
+      vchatEl.style.display = vChatOpen ? 'flex' : 'none';
+      if (vChatOpen) { vUnread = 0; vchatUnreadEl.style.display = 'none'; vchatInputEl.focus(); }
     };
     function vSend() {
-      const v = $('#vchatInput').value.trim(); if (!v) return;
-      vlink.sendChat(v); vAddMsg(v, true); $('#vchatInput').value = '';
+      const v = vchatInputEl.value.trim(); if (!v) return;
+      vlink.sendChat(v); vAddMsg(v, true); vchatInputEl.value = '';
     }
     $('#vchatSend').onclick = vSend;
-    $('#vchatInput').addEventListener('keydown', e => { if (e.key === 'Enter') vSend(); });
-    $('#vchatClose').onclick = () => { vChatOpen = false; $('#vchat').style.display = 'none'; };
-    $('#vchatTab').onclick = () => {
+    vchatInputEl.addEventListener('keydown', e => { if (e.key === 'Enter') vSend(); });
+    $('#vchatClose').onclick = () => { vChatOpen = false; vchatEl.style.display = 'none'; };
+    vchatTabEl.onclick = () => {
       vChatMin = !vChatMin;
-      $('#vchat').classList.toggle('min', vChatMin);
-      $('#vchatTab').textContent = vChatMin ? '\u2039' : '\u203a';
-      if (!vChatMin) { vUnread = 0; $('#vchatUnread').style.display = 'none'; $('#vchatInput').focus(); }
+      vchatEl.classList.toggle('min', vChatMin);
+      vchatTabEl.textContent = vChatMin ? '\u2039' : '\u203a';
+      if (!vChatMin) { vUnread = 0; vchatUnreadEl.style.display = 'none'; vchatInputEl.focus(); }
     };
+    $('#vchatFloat').onclick = makeFloater('vchat', 'vchatAnchor', 'vchatTab', () => { vChatMin = false; });
     return;
   }
 
@@ -197,34 +231,40 @@
   let link = null, layoutTimer = 0, chatOpen = false, chatMin = false, chatUnread = 0;
 
   // ---------- chat with whoever's paired (works for both the "me" who shared and whoever's watching) ----------
+  // Element references are captured once here, not re-looked-up via document.querySelector each time:
+  // once "Float" moves this box into its own window, it lives in a different document, and a fresh
+  // querySelector against the main page would no longer find it. The element objects themselves keep
+  // working wherever they currently live, so holding onto these references is what makes float work.
+  const chatEl = $('#chat'), chatMsgsEl = $('#chatMsgs'), chatInputEl = $('#chatInput'), chatUnreadEl = $('#chatUnread'), chatTabEl = $('#chatTab');
   function addChatMsg(text, mine) {
     const d = document.createElement('div'); d.className = 'cm ' + (mine ? 'me' : 'them'); d.textContent = text;
-    const box = $('#chatMsgs'); box.append(d); box.scrollTop = box.scrollHeight;
+    chatMsgsEl.append(d); chatMsgsEl.scrollTop = chatMsgsEl.scrollHeight;
   }
   function onChat({ text }) {
     addChatMsg(text, false);
-    if (!chatOpen || chatMin) { chatUnread++; $('#chatUnread').style.display = 'inline-flex'; $('#chatUnread').textContent = chatUnread; }
+    if (!chatOpen || chatMin) { chatUnread++; chatUnreadEl.style.display = 'inline-flex'; chatUnreadEl.textContent = chatUnread; }
   }
   function openChat() {
-    chatOpen = true; chatMin = false; chatUnread = 0; $('#chatUnread').style.display = 'none';
-    $('#chat').classList.remove('min'); $('#chatTab').textContent = '\u203a';
-    $('#chat').style.display = 'flex'; $('#chatInput').focus();
+    chatOpen = true; chatMin = false; chatUnread = 0; chatUnreadEl.style.display = 'none';
+    chatEl.classList.remove('min'); chatTabEl.textContent = '\u203a';
+    chatEl.style.display = 'flex'; chatInputEl.focus();
   }
-  $('#bChat').onclick = () => { if ($('#chat').style.display === 'flex') { chatOpen = false; $('#chat').style.display = 'none'; } else openChat(); };
-  $('#chatClose').onclick = () => { chatOpen = false; $('#chat').style.display = 'none'; };
-  $('#chatTab').onclick = () => {
+  $('#bChat').onclick = () => { if (chatEl.style.display === 'flex') { chatOpen = false; chatEl.style.display = 'none'; } else openChat(); };
+  $('#chatClose').onclick = () => { chatOpen = false; chatEl.style.display = 'none'; };
+  chatTabEl.onclick = () => {
     chatMin = !chatMin;
-    $('#chat').classList.toggle('min', chatMin);
-    $('#chatTab').textContent = chatMin ? '\u2039' : '\u203a';
-    if (!chatMin) { chatUnread = 0; $('#chatUnread').style.display = 'none'; $('#chatInput').focus(); }
+    chatEl.classList.toggle('min', chatMin);
+    chatTabEl.textContent = chatMin ? '\u2039' : '\u203a';
+    if (!chatMin) { chatUnread = 0; chatUnreadEl.style.display = 'none'; chatInputEl.focus(); }
   };
+  $('#chatFloat').onclick = makeFloater('chat', 'chatAnchor', 'chatTab', () => { chatMin = false; });
   function sendChatFromInput() {
-    const v = $('#chatInput').value.trim(); if (!v) return;
+    const v = chatInputEl.value.trim(); if (!v) return;
     if (!link) { alert('Pair or start sharing first so there\u2019s someone to chat with.'); return; }
-    link.sendChat(v); addChatMsg(v, true); $('#chatInput').value = '';
+    link.sendChat(v); addChatMsg(v, true); chatInputEl.value = '';
   }
   $('#chatSend').onclick = sendChatFromInput;
-  $('#chatInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendChatFromInput(); });
+  chatInputEl.addEventListener('keydown', e => { if (e.key === 'Enter') sendChatFromInput(); });
   function getLayout() {
     const W = innerWidth, H = innerHeight, out = [];
     document.querySelectorAll('[data-block]').forEach(el => {

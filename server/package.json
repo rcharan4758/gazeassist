@@ -1,0 +1,16 @@
+{
+  "name": "gazeassist-broker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Self-hosted PeerJS signaling broker for GazeAssist screen share (replaces the free public 0.peerjs.com broker, which is unreliable and outside our control).",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "peer": "^0.6.1"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

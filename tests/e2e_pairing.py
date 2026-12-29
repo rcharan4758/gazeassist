@@ -6,7 +6,6 @@ with sync_playwright() as p:
     lap = ctx.new_page(); errs=[]
     lap.on("pageerror", lambda e: errs.append("lap:"+str(e)))
     lap.goto("http://localhost:8765/"+Q)
-    lap.fill("#paste","What is a thread dump?\n\nTLS certificates expire.\n\nPick this block last."); lap.click("#bBlocks")
     lap.click("#bPair"); lap.wait_for_selector("#pqr svg", timeout=15000)
     url = lap.inner_text("#pcode"); print("pair url:", url[:70], "...")
     ph = ctx.new_page(); ph.set_viewport_size({"width":390,"height":780})

@@ -3,9 +3,33 @@
   const params = new URLSearchParams(location.search);
   const ALPHA = 'abcdefghjkmnpqrstuvwxyz23456789';
 
+  // Our own signaling broker (server/ in this repo, deployed separately -- see README).
+  // The free public PeerJS broker (0.peerjs.com, PeerJS's default when no host is given) is a shared
+  // community resource with no uptime guarantee: it can work fine one day and be flaky or overloaded
+  // the next, with nothing in the app itself having changed. Once OWN_BROKER_HOST is set below, we use
+  // our own server instead, so reliability no longer depends on a service outside our control.
+  // Leave blank to fall back to the default public broker.
+  const OWN_BROKER_HOST = ''; // e.g. 'gazeassist-broker.onrender.com'
+
   function peerOpts() {
-    const o = {};
+    // Without a TURN relay, two devices behind NAT that can't reach each other directly (very common
+    // when the phone is on cellular data rather than the same Wi-Fi as the laptop) will sit at
+    // "connecting" forever: signaling succeeds but the actual peer connection never completes. STUN
+    // alone only works when a direct/STUN-discoverable path exists. These are Open Relay Project's
+    // free public TURN servers (metered.ca) as a fallback when a direct path isn't possible.
+    const o = {
+      config: {
+        iceServers: [
+          { urls: 'stun:stun.l.google.com:19302' },
+          { urls: 'stun:stun1.l.google.com:19302' },
+          { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
+          { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
+          { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' },
+        ],
+      },
+    };
     if (params.get('ph')) { o.host = params.get('ph'); o.port = +params.get('pp') || 443; o.path = params.get('pa') || '/'; o.secure = params.get('ps') !== '0'; }
+    else if (OWN_BROKER_HOST) { o.host = OWN_BROKER_HOST; o.port = 443; o.path = '/'; o.secure = true; }
     return o;
   }
   function brokerQuery() {
@@ -110,10 +134,11 @@
   // ---------------- phone side ----------------
   function viewer(code, { onChat } = {}) {
     const $ = s => document.querySelector(s);
-    const vid = $('#vvideo'), map = $('#vmap'), dot = $('#vdot'), trail = $('#vtrail'), tctx = trail.getContext('2d'), status = $('#vstatus');
+    const vid = $('#vvideo'), map = $('#vmap'), dot = $('#vdot'), trail = $('#vtrail'), tctx = trail.getContext('2d'), status = $('#vstatus'), reconnBtn = $('#vReconnect');
     let denied = false, seenLayout = false, activeConn = null;
     let peer = null, layout = null, pts = [], blocksEl = new Map(), lastJSON = '', lastB = null, lastP = 0;
-    const setStatus = (t, ok) => { status.textContent = t; status.className = ok ? 'ok' : ''; };
+    const setStatus = (t, ok) => { status.textContent = t; status.className = ok ? 'ok' : ''; if (reconnBtn) reconnBtn.style.display = ok ? 'none' : ''; };
+    if (reconnBtn) reconnBtn.onclick = () => { waiting = false; try { peer && peer.destroy(); } catch (_) {} connect('Reconnecting\u2026'); };
 
     function fit() {
       if (!layout) return;
@@ -142,24 +167,39 @@
       tctx.clearRect(0, 0, trail.width, trail.height);
       pts.forEach((q, i) => { tctx.fillStyle = 'rgba(239,107,107,' + (i / pts.length * .5) + ')'; tctx.beginPath(); tctx.arc(q.x, q.y, 7, 0, 6.3); tctx.fill(); });
     }
-    async function connect() {
+    async function connect(label) {
       seenLayout = false;
-      setStatus('Connecting to laptop…');
+      setStatus(label || 'Connecting to laptop…');
       if (!window.Peer) { try { await load('/vendor/peerjs.min.js'); } catch (e) { setStatus(e.message); return; } }
       peer = new Peer(undefined, peerOpts());
+      // If the connection service itself never responds (some networks silently block it rather than
+      // refusing outright), PeerJS can sit forever with no 'open' and no 'error' event, leaving this
+      // page stuck on "Connecting…" with no feedback at all. Two stages, not one: say something early
+      // for reassurance, but don't actually tear down and restart the attempt until it's had a genuinely
+      // long time to fail on its own — a normal connection can just take longer than a few seconds on
+      // some networks, and restarting it mid-handshake would kill a connection that was about to work.
+      const stallMsg = setTimeout(() => {
+        setStatus('Still trying to reach the connection service\u2026 this can take a little while on some networks.');
+      }, 9000);
+      const stallRetry = setTimeout(() => {
+        setStatus('Can\u2019t reach the connection service. If this keeps happening, try switching the phone between Wi-Fi and cellular data \u2014 some networks block it.');
+        retry();
+      }, 30000);
+      const clearStall = () => { clearTimeout(stallMsg); clearTimeout(stallRetry); };
       peer.on('call', c => {
         c.answer();
         c.on('stream', st => { vid.srcObject = st; vid.style.display = 'block'; map.parentElement.style.display = 'none'; vid.play().catch(() => {}); setStatus('Connected: showing the laptop screen', true); });
         c.on('close', () => { vid.style.display = 'none'; map.parentElement.style.display = ''; vid.srcObject = null; setStatus('Screen sharing stopped. Gaze map only.', true); });
       });
       peer.on('open', () => {
+        clearStall();
         const c = peer.connect(code, { reliable: true });
         activeConn = c;
         c.on('open', () => { c.send({ t: 'hello', token: token() }); setStatus('Waiting for the laptop to approve this phone…'); });
         c.on('data', m => { if (m && m.t === 'denied') { denied = true; setStatus('The laptop did not approve this phone.'); return; } if (m && m.t === 'l') { if (!seenLayout) { seenLayout = true; setStatus('Connected: showing where the laptop user is looking', true); } draw(m); } else if (m && m.t === 'g') gaze(m); else if (m && m.t === 'c') { if (onChat) try { onChat({ text: m.text, from: m.from }); } catch (_) {} } else if (m && m.t === 's' && !m.on) { vid.style.display = 'none'; map.parentElement.style.display = ''; vid.srcObject = null; } });
         c.on('close', () => { if (activeConn === c) activeConn = null; if (denied) return; setStatus('Disconnected. Reconnecting…'); retry(); });
       });
-      peer.on('error', e => { setStatus(e.type === 'peer-unavailable' ? 'Laptop not found. Keep the pairing window open on the laptop.' : 'Connection problem: ' + e.type); retry(); });
+      peer.on('error', e => { clearStall(); setStatus(e.type === 'peer-unavailable' ? 'Laptop not found. Keep the pairing window open on the laptop.' : 'Connection problem: ' + e.type); retry(); });
     }
     let waiting = false;
     function retry() { if (waiting) return; waiting = true; try { peer.destroy(); } catch (_) {} setTimeout(() => { waiting = false; connect(); }, 3000); }

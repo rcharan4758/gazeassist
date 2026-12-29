@@ -1,6 +1,35 @@
 (() => {
   const $ = s => document.querySelector(s);
   if (GaSync.pairCode) { document.body.classList.add('viewer-mode'); GaSync.viewer(GaSync.pairCode); return; }
+
+  // ---------- scan a QR code with the camera, instead of the system Camera app ----------
+  let scanStream = null, scanTimer = null;
+  async function startScan() {
+    $('#scan').style.display = 'block'; $('#scanMsg').textContent = 'Point your camera at the QR code on the laptop';
+    try {
+      if (!window.jsQR) await loadScript('/vendor/jsQR.js');
+      scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } });
+      const v = $('#scanVid'); v.srcObject = scanStream; await v.play().catch(() => {});
+      const canvas = $('#scanCanvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
+      scanTimer = setInterval(() => {
+        if (!v.videoWidth) return;
+        canvas.width = v.videoWidth; canvas.height = v.videoHeight;
+        ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+        const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const code = jsQR(img.data, img.width, img.height);
+        if (code && /^https?:\/\//i.test(code.data)) { stopScan(); location.href = code.data; }
+      }, 200);
+    } catch (e) {
+      $('#scanMsg').textContent = 'Could not open the camera: ' + e.message;
+    }
+  }
+  function stopScan() {
+    clearInterval(scanTimer); scanTimer = null;
+    if (scanStream) scanStream.getTracks().forEach(t => t.stop()); scanStream = null;
+    $('#scan').style.display = 'none';
+  }
+  $('#bScan').onclick = startScan;
+  $('#scanClose').onclick = stopScan;
   const { isQuestion, smooth, DwellTracker, speechStats } = GazeLogic;
   const state = { listening: false, gaze: false, calibrated: false, points: [], busy: false, lastAsked: new Map() };
   const dwell = new DwellTracker({ dwellMs: 1200, graceMs: 300 });

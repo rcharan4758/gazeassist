@@ -42,6 +42,7 @@ body.viewer-mode header,body.viewer-mode main,body.viewer-mode #heat{display:non
 <header>
   <h1>GazeAssist <span class="tiny">look at a block or say a question, then get an answer</span></h1>
   <div class="row">
+    <button id="bScan" class="pri">Scan QR to view a screen</button>
     <button id="bMic" class="pri">Start listening</button>
     <button id="bGaze">Turn on gaze</button>
     <button id="bCal" disabled>Calibrate</button>
@@ -73,6 +74,15 @@ body.viewer-mode header,body.viewer-mode main,body.viewer-mode #heat{display:non
 <canvas id="heat" style="position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:40;display:none"></canvas>
 <div id="dot"></div>
 <div id="cal"><div class="msg" id="calMsg"></div></div>
+<div id="scan" style="position:fixed;inset:0;z-index:80;background:#000;display:none">
+  <video id="scanVid" playsinline muted autoplay style="width:100%;height:100%;object-fit:cover"></video>
+  <canvas id="scanCanvas" style="display:none"></canvas>
+  <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none">
+    <div style="width:70vw;max-width:260px;aspect-ratio:1;border:3px solid #6ea8ff;border-radius:16px;box-shadow:0 0 0 2000px rgba(0,0,0,.45)"></div>
+  </div>
+  <div style="position:absolute;top:14px;left:0;right:0;text-align:center;color:#e8eaf0;font-size:14px" id="scanMsg">Point your camera at the QR code on the laptop</div>
+  <button id="scanClose" style="position:absolute;bottom:20px;left:50%;transform:translateX(-50%);padding:10px 20px">Cancel</button>
+</div>
 <div id="pair" style="position:fixed;inset:0;z-index:70;background:#0b0d12f2;display:none;align-items:center;justify-content:center">
   <div class="card" style="max-width:360px;text-align:center"><h2 style="color:#e8eaf0">Pair your phone</h2>
   <div id="pqr" style="width:240px;height:240px;margin:10px auto;background:#fff;border-radius:8px;padding:6px"></div>

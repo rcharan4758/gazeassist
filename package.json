@@ -1,1 +1,1 @@
-{ "name": "gazeassist", "version": "0.1.0", "private": true, "scripts": { "test": "node tests/test_logic.js && node tests/test_api.js" } }
+{"name":"gazeassist","version":"0.1.0","private":true,"scripts":{"test":"node tests/test_logic.js && node tests/test_api.js"},"dependencies":{"peer":"^1.0.2"}}

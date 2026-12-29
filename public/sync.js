@@ -9,7 +9,7 @@
   // the next, with nothing in the app itself having changed. Once OWN_BROKER_HOST is set below, we use
   // our own server instead, so reliability no longer depends on a service outside our control.
   // Leave blank to fall back to the default public broker.
-  const OWN_BROKER_HOST = ''; // e.g. 'gazeassist-broker.onrender.com'
+  const OWN_BROKER_HOST = 'gazeassist-broker.onrender.com';
 
   function peerOpts() {
     // Without a TURN relay, two devices behind NAT that can't reach each other directly (very common

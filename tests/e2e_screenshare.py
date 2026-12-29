@@ -14,6 +14,8 @@ with sync_playwright() as p:
     lap = ctx.new_page(); lap.add_init_script(STUB); lap.on("pageerror", lambda e: errs.append("lap:" + str(e)))
     lap.goto("http://localhost:8765/" + Q)
     lap.click("#bShare")                              # no camera, no pairing first: it pairs automatically
+    lap.wait_for_selector("#badge", state="visible", timeout=15000)
+    lap.click("#badgeShow")
     lap.wait_for_selector("#pqr svg", timeout=15000); url = lap.inner_text("#pcode")
     ph = ctx.new_page(); ph.set_viewport_size({"width": 390, "height": 780}); ph.on("pageerror", lambda e: errs.append("phone:" + str(e)))
     ph.goto(url)

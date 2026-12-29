@@ -36,6 +36,11 @@ body.viewer-mode header,body.viewer-mode main,body.viewer-mode #heat{display:non
 #vtrail{position:absolute;inset:0;pointer-events:none}#vdot{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:#ef6b6baa;border:2px solid #ef6b6b;display:none;transition:left .06s linear,top .06s linear}
 .vb{position:absolute;border:1px solid #3a4256;border-radius:6px;font-size:10px;color:var(--mu);padding:2px 4px;overflow:hidden;background:#171a21}.vb.q{border-color:#7a6320}.vb.gz{border-color:var(--ac);background:#1d2a45;color:var(--tx)}
 #vstatus.ok{color:var(--ok)}
+.cm{max-width:85%;padding:6px 9px;border-radius:10px;font-size:13px;word-break:break-word;white-space:pre-wrap}
+.cm.me{align-self:flex-end;background:var(--ac);color:#06101f}.cm.them{align-self:flex-start;background:#0f1218;border:1px solid var(--line)}
+.chatbox{transition:transform .22s ease}.chatbox.min{transform:translateX(calc(100% - 18px))}
+.chatTab{position:absolute;left:-19px;top:50%;transform:translateY(-50%);width:19px;height:44px;border-radius:8px 0 0 8px;background:#171a21;border:1px solid var(--line);border-right:0;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer;color:var(--mu);font-size:16px;line-height:1}
+.chatbox.min .chatTab{color:var(--tx)}
 </style>
 </head>
 <body>
@@ -51,6 +56,7 @@ body.viewer-mode header,body.viewer-mode main,body.viewer-mode #heat{display:non
     <label class="tg"><input type="checkbox" id="autoQ"> auto-answer spoken questions</label>
     <label class="tg"><input type="checkbox" id="autoG"> auto-answer on 1.2s look</label>
     <button id="bHeat">Heatmap</button><button id="bPair">Pair phone</button><button id="bShare">Share screen to phone</button><button id="bSense">Am I making sense?</button>
+    <button id="bChat">Chat<span id="chatUnread" class="pill" style="display:none;margin-left:4px;padding:1px 6px;border-color:var(--bad);color:var(--bad)"></span></button>
     <label class="tg"><input type="checkbox" id="mouseG"> mouse as gaze (try without camera)</label>
     <span class="pill" id="micP"><i class="dot"></i><span>mic off</span></span>
     <span class="pill" id="camP"><i class="dot"></i><span>camera off</span></span>
@@ -84,14 +90,31 @@ body.viewer-mode header,body.viewer-mode main,body.viewer-mode #heat{display:non
   <div style="position:absolute;top:14px;left:0;right:0;text-align:center;color:#e8eaf0;font-size:14px" id="scanMsg">Point your camera at the QR code on the laptop</div>
   <button id="scanClose" style="position:absolute;bottom:20px;left:50%;transform:translateX(-50%);padding:10px 20px">Cancel</button>
 </div>
+<div id="badge" style="display:none;position:fixed;top:60px;right:12px;z-index:65;background:#171a21;border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:12px;color:var(--mu);box-shadow:0 4px 16px #0008">
+  <div id="badgeStatus"></div><div style="font-size:14px;color:var(--tx);margin-top:2px">Code: <b id="badgeCode"></b></div>
+  <div class="row" style="margin-top:6px;gap:6px"><button id="badgeShow" style="padding:3px 8px;font-size:11px">Show QR</button><button id="badgeStop" style="padding:3px 8px;font-size:11px">Stop</button></div>
+</div>
+<div id="chat" class="chatbox" style="display:none;position:fixed;bottom:12px;right:12px;z-index:66;width:280px;max-width:calc(100vw - 24px);background:#171a21;border:1px solid var(--line);border-radius:10px;box-shadow:0 4px 16px #0008;flex-direction:column">
+  <button id="chatTab" class="chatTab" title="Hide to the side">›</button>
+  <div class="row" style="padding:8px 10px;border-bottom:1px solid var(--line);justify-content:space-between"><b style="font-size:13px">Chat</b><button id="chatClose" style="padding:2px 8px;font-size:11px">Close</button></div>
+  <div id="chatMsgs" style="height:220px;overflow-y:auto;padding:8px 10px;display:flex;flex-direction:column;gap:6px"></div>
+  <div class="row" style="padding:8px 10px;border-top:1px solid var(--line);gap:6px"><input id="chatInput" placeholder="Message…" style="flex:1;min-width:0"><button id="chatSend" class="pri" style="padding:6px 10px">Send</button></div>
+</div>
 <div id="pair" style="position:fixed;inset:0;z-index:70;background:#0b0d12f2;display:none;align-items:center;justify-content:center">
   <div class="card" style="max-width:360px;text-align:center"><h2 style="color:#e8eaf0">Pair your phone</h2>
   <div id="pqr" style="width:240px;height:240px;margin:10px auto;background:#fff;border-radius:8px;padding:6px"></div>
   <div class="tiny" id="pst">Starting…</div><div class="tiny" id="pcodeBare" style="margin-top:6px;font-size:14px"></div><div class="tiny" id="pcode" style="margin-top:2px;word-break:break-all"></div>
   <div class="row" style="justify-content:center;margin-top:10px"><button id="pclose">Close</button><button id="pstop">Unpair</button></div></div></div>
-<div id="viewer" style="display:none"><div class="row" style="padding:10px 12px"><b>GazeAssist viewer</b><span id="vstatus" class="tiny"></span></div>
+<div id="viewer" style="display:none"><div class="row" style="padding:10px 12px"><b>GazeAssist viewer</b><span id="vstatus" class="tiny"></span>
+  <button id="vbChat" style="margin-left:auto">Chat<span id="vchatUnread" class="pill" style="display:none;margin-left:4px;padding:1px 6px;border-color:var(--bad);color:var(--bad)"></span></button></div>
   <video id="vvideo" playsinline muted autoplay style="display:none;width:calc(100vw - 24px);margin:0 12px 10px;border-radius:10px;border:1px solid var(--line);background:#000" onclick="this.requestFullscreen&&this.requestFullscreen()"></video>
-  <div style="display:flex;justify-content:center"><div id="vmap"><canvas id="vtrail"></canvas><div id="vdot"></div></div></div></div>
+  <div style="display:flex;justify-content:center"><div id="vmap"><canvas id="vtrail"></canvas><div id="vdot"></div></div></div>
+  <div id="vchat" class="chatbox" style="display:none;position:fixed;bottom:12px;right:12px;z-index:66;width:280px;max-width:calc(100vw - 24px);background:#171a21;border:1px solid var(--line);border-radius:10px;box-shadow:0 4px 16px #0008;flex-direction:column">
+    <button id="vchatTab" class="chatTab" title="Hide to the side">›</button>
+    <div class="row" style="padding:8px 10px;border-bottom:1px solid var(--line);justify-content:space-between"><b style="font-size:13px">Chat</b><button id="vchatClose" style="padding:2px 8px;font-size:11px">Close</button></div>
+    <div id="vchatMsgs" style="height:220px;overflow-y:auto;padding:8px 10px;display:flex;flex-direction:column;gap:6px"></div>
+    <div class="row" style="padding:8px 10px;border-top:1px solid var(--line);gap:6px"><input id="vchatInput" placeholder="Message…" style="flex:1;min-width:0"><button id="vchatSend" class="pri" style="padding:6px 10px">Send</button></div>
+  </div></div>
 <script src="/gaze-logic.js"></script>
 <script src="/sync.js"></script>
 <script src="/app.js"></script>

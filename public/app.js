@@ -1,6 +1,39 @@
 (() => {
   const $ = s => document.querySelector(s);
-  if (GaSync.pairCode) { document.body.classList.add('viewer-mode'); GaSync.viewer(GaSync.pairCode); return; }
+  if (GaSync.pairCode) {
+    document.body.classList.add('viewer-mode');
+    let vChatOpen = false, vChatMin = false, vUnread = 0;
+    function vAddMsg(text, mine) {
+      const d = document.createElement('div'); d.className = 'cm ' + (mine ? 'me' : 'them'); d.textContent = text;
+      const box = $('#vchatMsgs'); box.append(d); box.scrollTop = box.scrollHeight;
+    }
+    const vlink = GaSync.viewer(GaSync.pairCode, {
+      onChat({ text }) {
+        vAddMsg(text, false);
+        if (!vChatOpen || vChatMin) { vUnread++; $('#vchatUnread').style.display = 'inline-flex'; $('#vchatUnread').textContent = vUnread; }
+      }
+    });
+    $('#vbChat').onclick = () => {
+      vChatOpen = !vChatOpen;
+      if (vChatOpen) { vChatMin = false; $('#vchat').classList.remove('min'); $('#vchatTab').textContent = '\u203a'; }
+      $('#vchat').style.display = vChatOpen ? 'flex' : 'none';
+      if (vChatOpen) { vUnread = 0; $('#vchatUnread').style.display = 'none'; $('#vchatInput').focus(); }
+    };
+    function vSend() {
+      const v = $('#vchatInput').value.trim(); if (!v) return;
+      vlink.sendChat(v); vAddMsg(v, true); $('#vchatInput').value = '';
+    }
+    $('#vchatSend').onclick = vSend;
+    $('#vchatInput').addEventListener('keydown', e => { if (e.key === 'Enter') vSend(); });
+    $('#vchatClose').onclick = () => { vChatOpen = false; $('#vchat').style.display = 'none'; };
+    $('#vchatTab').onclick = () => {
+      vChatMin = !vChatMin;
+      $('#vchat').classList.toggle('min', vChatMin);
+      $('#vchatTab').textContent = vChatMin ? '\u2039' : '\u203a';
+      if (!vChatMin) { vUnread = 0; $('#vchatUnread').style.display = 'none'; $('#vchatInput').focus(); }
+    };
+    return;
+  }
 
   // ---------- scan a QR code with the camera, instead of the system Camera app ----------
   let scanStream = null, scanTimer = null;
@@ -161,7 +194,37 @@
   addEventListener('mousemove', e => { if ($('#mouseG').checked) handlePoint(e.clientX, e.clientY); });
 
   // ---------- phone mirror ----------
-  let link = null, layoutTimer = 0;
+  let link = null, layoutTimer = 0, chatOpen = false, chatMin = false, chatUnread = 0;
+
+  // ---------- chat with whoever's paired (works for both the "me" who shared and whoever's watching) ----------
+  function addChatMsg(text, mine) {
+    const d = document.createElement('div'); d.className = 'cm ' + (mine ? 'me' : 'them'); d.textContent = text;
+    const box = $('#chatMsgs'); box.append(d); box.scrollTop = box.scrollHeight;
+  }
+  function onChat({ text }) {
+    addChatMsg(text, false);
+    if (!chatOpen || chatMin) { chatUnread++; $('#chatUnread').style.display = 'inline-flex'; $('#chatUnread').textContent = chatUnread; }
+  }
+  function openChat() {
+    chatOpen = true; chatMin = false; chatUnread = 0; $('#chatUnread').style.display = 'none';
+    $('#chat').classList.remove('min'); $('#chatTab').textContent = '\u203a';
+    $('#chat').style.display = 'flex'; $('#chatInput').focus();
+  }
+  $('#bChat').onclick = () => { if ($('#chat').style.display === 'flex') { chatOpen = false; $('#chat').style.display = 'none'; } else openChat(); };
+  $('#chatClose').onclick = () => { chatOpen = false; $('#chat').style.display = 'none'; };
+  $('#chatTab').onclick = () => {
+    chatMin = !chatMin;
+    $('#chat').classList.toggle('min', chatMin);
+    $('#chatTab').textContent = chatMin ? '\u2039' : '\u203a';
+    if (!chatMin) { chatUnread = 0; $('#chatUnread').style.display = 'none'; $('#chatInput').focus(); }
+  };
+  function sendChatFromInput() {
+    const v = $('#chatInput').value.trim(); if (!v) return;
+    if (!link) { alert('Pair or start sharing first so there\u2019s someone to chat with.'); return; }
+    link.sendChat(v); addChatMsg(v, true); $('#chatInput').value = '';
+  }
+  $('#chatSend').onclick = sendChatFromInput;
+  $('#chatInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendChatFromInput(); });
   function getLayout() {
     const W = innerWidth, H = innerHeight, out = [];
     document.querySelectorAll('[data-block]').forEach(el => {
@@ -178,16 +241,24 @@
   function pairUI(st) {
     if (st.svg) $('#pqr').innerHTML = st.svg;
     const n = st.count || 0;
-    $('#pst').textContent = st.state === 'connected' ? (n + (n === 1 ? ' device connected' : ' devices connected') + '. You can add more, or close this window.')
+    const msg = st.state === 'connected' ? (n + (n === 1 ? ' device connected' : ' devices connected') + '. You can add more, or close this window.')
       : st.state === 'error' ? 'Pairing problem: ' + st.message : 'Scan with a camera, or type the code on another device and tap Join.';
+    $('#pst').textContent = msg;
     $('#pcodeBare').innerHTML = st.id ? ('Code: <b>' + esc(st.id) + '</b>') : '';
     $('#pcode').textContent = st.url || '';
     pill('#camP', state.gaze, state.gaze ? 'camera on' : 'camera off');
     $('#bPair').classList.toggle('on', st.state === 'connected');
+    // Keep a small always-visible badge up, independent of the popup dialog, so the code is never lost
+    // behind a closed window — this is the thing people kept losing track of.
+    if (st.id) {
+      $('#badge').style.display = 'block';
+      $('#badgeCode').textContent = st.id;
+      $('#badgeStatus').textContent = st.state === 'connected' ? (n + (n === 1 ? ' device connected' : ' devices connected')) : st.state === 'error' ? ('Problem: ' + st.message) : 'Waiting for a device…';
+    }
   }
   $('#bPair').onclick = async () => {
     if (link) { $('#pair').style.display = 'flex'; return; }
-    try { link = await GaSync.host({ onStatus: pairUI, getLayout }); $('#pair').style.display = 'flex'; } catch (e) { alert('Could not start pairing: ' + e.message); }
+    try { link = await GaSync.host({ onStatus: pairUI, getLayout, onChat }); $('#pair').style.display = 'flex'; } catch (e) { alert('Could not start pairing: ' + e.message); }
   };
 
   // ---------- join another device's share by typing its pairing code (no QR needed) ----------
@@ -207,7 +278,7 @@
     return p.get('ph') ? '&ph=' + encodeURIComponent(p.get('ph')) + '&pp=' + (p.get('pp') || 443) + '&pa=' + encodeURIComponent(p.get('pa') || '/') + '&ps=' + (p.get('ps') || 1) : '';
   }
   // ---------- share the laptop screen (no camera needed) ----------
-  async function ensureLink() { if (!link) link = await GaSync.host({ onStatus: pairUI, getLayout }); return link; }
+  async function ensureLink() { if (!link) link = await GaSync.host({ onStatus: pairUI, getLayout, onChat }); return link; }
   $('#bShare').onclick = async () => {
     if (link && link.sharing()) { link.stopShare(); $('#bShare').textContent = 'Share screen to phone'; $('#bShare').classList.remove('on'); return; }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { alert('This browser cannot share the screen. Use desktop Chrome, Edge or Firefox.'); return; }
@@ -217,10 +288,18 @@
     link.startShare(st);
     $('#bShare').textContent = 'Stop sharing'; $('#bShare').classList.add('on');
     st.getVideoTracks()[0].addEventListener('ended', () => { $('#bShare').textContent = 'Share screen to phone'; $('#bShare').classList.remove('on'); });
-    if (!link.connected()) $('#pair').style.display = 'flex';   // show the QR so the phone can join
+    // The badge (shown by pairUI as soon as link.id exists) already carries the code; no need to
+    // force the full QR dialog open just because sharing started. The person opens it themselves
+    // via "Show QR" on the badge, or the "Pair phone" button, if and when they want to view on a phone.
   };
   $('#pclose').onclick = () => { $('#pair').style.display = 'none'; };
-  $('#pstop').onclick = () => { if (link) link.close(); link = null; $('#pair').style.display = 'none'; $('#bPair').classList.remove('on'); };
+  $('#pstop').onclick = () => { stopLink(); };
+  function stopLink() {
+    if (link) link.close(); link = null; $('#pair').style.display = 'none'; $('#badge').style.display = 'none';
+    $('#bPair').classList.remove('on'); $('#bShare').textContent = 'Share screen to phone'; $('#bShare').classList.remove('on');
+  }
+  $('#badgeShow').onclick = () => { $('#pair').style.display = 'flex'; };
+  $('#badgeStop').onclick = () => { stopLink(); };
 
   // ---------- what am I watching: heatmap + per-block attention ----------
   const heat = $('#heat'), hctx = heat.getContext('2d');

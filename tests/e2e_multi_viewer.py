@@ -14,6 +14,8 @@ with sync_playwright() as p:
     lap = lapCtx.new_page(); lap.add_init_script(STUB); lap.on("pageerror", lambda e: errs.append("lap:" + str(e)))
     lap.goto("http://localhost:8765/" + Q)
     lap.click("#bShare")
+    lap.wait_for_selector("#badge", state="visible", timeout=15000)
+    lap.click("#badgeShow")
     lap.wait_for_selector("#pqr svg", timeout=15000)
     code = lap.inner_text("#pcodeBare").replace("Code: ", "").strip()
     qr_url = lap.inner_text("#pcode")

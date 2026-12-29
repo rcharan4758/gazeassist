@@ -1,0 +1,22 @@
+from playwright.sync_api import sync_playwright
+Q = "?ph=127.0.0.1&pp=9000&pa=/&ps=0"
+with sync_playwright() as p:
+    b = p.chromium.launch(executable_path="/usr/bin/google-chrome", headless=True, args=["--no-sandbox"])
+    lap = b.new_context(viewport={"width": 1280, "height": 800}).new_page(); lap.goto("http://localhost:8765/" + Q)
+    lap.click("#bPair"); lap.wait_for_selector("#pqr svg", timeout=15000)
+    url = lap.inner_text("#pcode")
+    ph = b.new_context(viewport={"width": 390, "height": 780}).new_page(); ph.goto(url)
+    ph.wait_for_function("document.querySelector('#vstatus').textContent.includes('Connected')", timeout=20000)
+    ph.click("#vbChat")
+    open_r = ph.eval_on_selector("#vchat", "e => e.getBoundingClientRect().right")
+    ph.click("#vchatTab"); ph.wait_for_timeout(300)
+    min_r = ph.eval_on_selector("#vchat", "e => e.getBoundingClientRect().right")
+    print("1) phone chat minimizes off to the right:", min_r > open_r, "arrow:", ph.inner_text("#vchatTab"))
+    lap.click("#pclose"); lap.click("#bChat")
+    lap.fill("#chatInput", "yo"); lap.click("#chatSend")
+    ph.wait_for_timeout(600)
+    print("2) phone got unread badge while minimized:", ph.is_visible("#vchatUnread"))
+    ph.click("#vchatTab"); ph.wait_for_timeout(300)
+    restored_r = ph.eval_on_selector("#vchat", "e => e.getBoundingClientRect().right")
+    print("3) restores to original position:", restored_r == open_r, "unread cleared:", not ph.is_visible("#vchatUnread"))
+    b.close()

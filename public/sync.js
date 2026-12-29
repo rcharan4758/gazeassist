@@ -20,7 +20,7 @@
   }
 
   // ---------------- laptop side ----------------
-  async function host({ onStatus, getLayout, id: fixedId, approve, viewerUrl }) {
+  async function host({ onStatus, getLayout, id: fixedId, approve, viewerUrl, onChat }) {
     const asset = f => (location.protocol === 'file:' ? './vendor/' : '/vendor/') + f;
     if (!window.Peer) await load(asset('peerjs.min.js'));
     if (!window.qrcode) await load(asset('qrcode.js'));
@@ -48,17 +48,29 @@
       peer.on('connection', c => {
         let settled = false;
         c.on('data', async m => {
-          if (!m || m.t !== 'hello' || settled) return;
-          settled = true;
-          const tok = String(m.token || ('anon-' + Math.random()));
-          let ok = true;
-          try { ok = approve ? await approve(tok) : true; } catch (_) { ok = false; }
-          if (!ok) { try { c.send({ t: 'denied' }); } catch (_) {} setTimeout(() => c.close(), 300); return; }
-          const old = viewers.get(tok);
-          if (old) { if (old.call) try { old.call.close(); } catch (_) {} if (old.conn && old.conn !== c) try { old.conn.close(); } catch (_) {} }
-          const v = { conn: c, call: null };
-          viewers.set(tok, v);
-          report(); sendLayout(); clearInterval(timer); timer = setInterval(sendLayout, 2000); startCallFor(v);
+          if (!m) return;
+          if (m.t === 'hello') {
+            if (settled) return;
+            settled = true;
+            const tok = String(m.token || ('anon-' + Math.random()));
+            let ok = true;
+            try { ok = approve ? await approve(tok) : true; } catch (_) { ok = false; }
+            if (!ok) { try { c.send({ t: 'denied' }); } catch (_) {} setTimeout(() => c.close(), 300); return; }
+            const old = viewers.get(tok);
+            if (old) { if (old.call) try { old.call.close(); } catch (_) {} if (old.conn && old.conn !== c) try { old.conn.close(); } catch (_) {} }
+            const v = { conn: c, call: null };
+            viewers.set(tok, v);
+            report(); sendLayout(); clearInterval(timer); timer = setInterval(sendLayout, 2000); startCallFor(v);
+            return;
+          }
+          // Everything else only counts once this connection has been through the hello/approve handshake.
+          if (!settled) return;
+          if (m.t === 'c') {
+            const text = String(m.text || '').slice(0, 2000);
+            if (!text) return;
+            if (onChat) try { onChat({ text, from: 'phone' }); } catch (_) {}
+            for (const v of openViewers()) if (v.conn !== c) v.conn.send({ t: 'c', text, from: 'phone' });   // relay to any other connected devices too
+          }
         });
         c.on('close', () => {
           for (const [tok, v] of viewers) if (v.conn === c) { viewers.delete(tok); break; }
@@ -78,6 +90,7 @@
     return {
       sendGaze(m) { const n = performance.now(); if (n - lastG < 66) return; lastG = n; sendRaw(Object.assign({ t: 'g' }, m)); },
       sendLayout,
+      sendChat(text) { text = String(text || '').slice(0, 2000); if (text) sendRaw({ t: 'c', text, from: 'laptop' }); },
       startShare(st) { stream = st; for (const v of viewers.values()) startCallFor(v); st.getVideoTracks()[0].addEventListener('ended', () => this.stopShare()); },
       stopShare() { for (const v of viewers.values()) if (v.call) try { v.call.close(); } catch (_) {} if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; sendRaw({ t: 's', on: false }); },
       sharing() { return !!stream; },
@@ -95,10 +108,10 @@
   }
 
   // ---------------- phone side ----------------
-  function viewer(code) {
+  function viewer(code, { onChat } = {}) {
     const $ = s => document.querySelector(s);
     const vid = $('#vvideo'), map = $('#vmap'), dot = $('#vdot'), trail = $('#vtrail'), tctx = trail.getContext('2d'), status = $('#vstatus');
-    let denied = false, seenLayout = false;
+    let denied = false, seenLayout = false, activeConn = null;
     let peer = null, layout = null, pts = [], blocksEl = new Map(), lastJSON = '', lastB = null, lastP = 0;
     const setStatus = (t, ok) => { status.textContent = t; status.className = ok ? 'ok' : ''; };
 
@@ -141,9 +154,10 @@
       });
       peer.on('open', () => {
         const c = peer.connect(code, { reliable: true });
+        activeConn = c;
         c.on('open', () => { c.send({ t: 'hello', token: token() }); setStatus('Waiting for the laptop to approve this phone…'); });
-        c.on('data', m => { if (m && m.t === 'denied') { denied = true; setStatus('The laptop did not approve this phone.'); return; } if (m && m.t === 'l') { if (!seenLayout) { seenLayout = true; setStatus('Connected: showing where the laptop user is looking', true); } draw(m); } else if (m && m.t === 'g') gaze(m); else if (m && m.t === 's' && !m.on) { vid.style.display = 'none'; map.parentElement.style.display = ''; vid.srcObject = null; } });
-        c.on('close', () => { if (denied) return; setStatus('Disconnected. Reconnecting…'); retry(); });
+        c.on('data', m => { if (m && m.t === 'denied') { denied = true; setStatus('The laptop did not approve this phone.'); return; } if (m && m.t === 'l') { if (!seenLayout) { seenLayout = true; setStatus('Connected: showing where the laptop user is looking', true); } draw(m); } else if (m && m.t === 'g') gaze(m); else if (m && m.t === 'c') { if (onChat) try { onChat({ text: m.text, from: m.from }); } catch (_) {} } else if (m && m.t === 's' && !m.on) { vid.style.display = 'none'; map.parentElement.style.display = ''; vid.srcObject = null; } });
+        c.on('close', () => { if (activeConn === c) activeConn = null; if (denied) return; setStatus('Disconnected. Reconnecting…'); retry(); });
       });
       peer.on('error', e => { setStatus(e.type === 'peer-unavailable' ? 'Laptop not found. Keep the pairing window open on the laptop.' : 'Connection problem: ' + e.type); retry(); });
     }
@@ -170,6 +184,7 @@
 
     addEventListener('resize', fit);
     connect();
+    return { sendChat(text) { text = String(text || '').slice(0, 2000); if (text && activeConn && activeConn.open) activeConn.send({ t: 'c', text }); } };
   }
 
   window.GaSync = { host, viewer, pairCode: params.get('pair'), newCode };

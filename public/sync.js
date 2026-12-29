@@ -25,7 +25,7 @@
     if (!window.Peer) await load(asset('peerjs.min.js'));
     if (!window.qrcode) await load(asset('qrcode.js'));
     const id = fixedId || newCode();
-    let peer = null, conn = null, pending = null, lastG = 0, timer = null, url = '', stream = null, call = null, closed = false;
+    let peer = null, conn = null, lastG = 0, timer = null, url = '', stream = null, call = null, closed = false;
     const base = () => viewerUrl || location.origin + location.pathname;
     const sendRaw = m => { if (conn && conn.open) conn.send(m); };
     const sendLayout = () => { if (conn && conn.open) sendRaw(Object.assign({ t: 'l' }, getLayout())); };
@@ -39,18 +39,24 @@
         onStatus({ state: 'waiting', id, url, svg: qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true }) });
       });
       peer.on('connection', c => {
-        if (conn || pending) { c.on('open', () => c.close()); return; }   // one phone at a time
-        pending = c;
+        let settled = false;
         c.on('data', async m => {
-          if (!m || m.t !== 'hello' || pending !== c) return;
+          if (!m || m.t !== 'hello' || settled) return;
+          settled = true;
           let ok = true;
           try { ok = approve ? await approve(String(m.token || '')) : true; } catch (_) { ok = false; }
-          if (!ok) { try { c.send({ t: 'denied' }); } catch (_) {} setTimeout(() => c.close(), 300); pending = null; return; }
-          conn = c; pending = null;
+          if (!ok) { try { c.send({ t: 'denied' }); } catch (_) {} setTimeout(() => c.close(), 300); return; }
+          // A newly-approved connection replaces any existing one. There is only ever one owner phone here
+          // (others need a fresh Allow click), so a reconnect after a long freeze — where the old connection
+          // looks open but is actually dead (the phone froze it in the background) — just takes over cleanly
+          // instead of being blocked by a stale "already connected" check.
+          if (conn && conn !== c) { try { conn.close(); } catch (_) {} }
+          if (call) { try { call.close(); } catch (_) {} call = null; }
+          clearInterval(timer);
+          conn = c;
           onStatus({ state: 'connected', id, url }); sendLayout(); timer = setInterval(sendLayout, 2000); startCall();
         });
         c.on('close', () => {
-          if (pending === c) pending = null;
           if (conn === c) { conn = null; call = null; clearInterval(timer); if (!closed) onStatus({ state: 'waiting', id, url }); }
         });
       });

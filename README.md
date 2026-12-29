@@ -26,7 +26,7 @@ node tests/serve_dev.js       # local server on :8765 with a stubbed model
 
 Deploy: import the repo in Vercel, add the env var `GROQ_API_KEY`, deploy. Camera and mic need https (Vercel provides it) or localhost.
 
-- The phone automatically reconnects when you switch back to it after using another app; iOS freezes backgrounded tabs, so there can be a 1-2 second "Reconnecting…" moment right when you return.
+- The phone automatically reconnects when you switch back to it after using another app; iOS freezes backgrounded tabs, so there can be a 1-2 second "Reconnecting…" moment right when you return. A reconnect always wins over a stale old connection, so it won't get stuck looping.
 
 ## Honest limits
 

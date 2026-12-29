@@ -162,15 +162,20 @@
       setStatus('Connecting to laptop…');
       if (!window.Peer) { try { await load('/vendor/peerjs.min.js'); } catch (e) { setStatus(e.message); return; } }
       peer = new Peer(undefined, peerOpts());
-      // If the connection service itself never responds (some Wi-Fi/cellular networks silently block
-      // it rather than refusing outright), PeerJS can sit forever with no 'open' and no 'error' event,
-      // so this page would otherwise be stuck on "Connecting…" with no feedback at all. Give it a
-      // bounded wait, then say so plainly and retry, instead of hanging silently.
-      const stall = setTimeout(() => {
-        setStatus('Still trying to reach the connection service. If this keeps happening, try switching the phone between Wi-Fi and cellular data \u2014 some networks block it.');
-        retry();
+      // If the connection service itself never responds (some networks silently block it rather than
+      // refusing outright), PeerJS can sit forever with no 'open' and no 'error' event, leaving this
+      // page stuck on "Connecting…" with no feedback at all. Two stages, not one: say something early
+      // for reassurance, but don't actually tear down and restart the attempt until it's had a genuinely
+      // long time to fail on its own — a normal connection can just take longer than a few seconds on
+      // some networks, and restarting it mid-handshake would kill a connection that was about to work.
+      const stallMsg = setTimeout(() => {
+        setStatus('Still trying to reach the connection service\u2026 this can take a little while on some networks.');
       }, 9000);
-      const clearStall = () => clearTimeout(stall);
+      const stallRetry = setTimeout(() => {
+        setStatus('Can\u2019t reach the connection service. If this keeps happening, try switching the phone between Wi-Fi and cellular data \u2014 some networks block it.');
+        retry();
+      }, 30000);
+      const clearStall = () => { clearTimeout(stallMsg); clearTimeout(stallRetry); };
       peer.on('call', c => {
         c.answer();
         c.on('stream', st => { vid.srcObject = st; vid.style.display = 'block'; map.parentElement.style.display = 'none'; vid.play().catch(() => {}); setStatus('Connected: showing the laptop screen', true); });

@@ -11,6 +11,8 @@ A browser PWA: speak a question or look at a block of text, and get a short answ
 
 - **Phone mirror:** click "Pair phone", scan the QR code with your phone, and the phone shows a small map of the laptop screen with your gaze dot, a fading trail, and the block you're looking at highlighted. Gaze goes laptop to phone over WebRTC; PeerJS's free public broker only helps them find each other. One phone at a time. Try it without a camera with "mouse as gaze".
 
+- **Screen to phone (no camera needed):** click "Share screen to phone". The browser's own picker lets you choose the whole screen, one window or one tab, and the phone shows it live. Tap the video on the phone for fullscreen. The browser shows its own sharing indicator while it's on. This works even when another app is using your camera, though gaze tracking then won't run.
+
 ## Run and test
 
 ```bash
@@ -33,6 +35,7 @@ Deploy: import the repo in Vercel, add the env var `GROQ_API_KEY`, deploy. Camer
 - Use it where AI help is allowed. Many interviews, exams and proctored tests prohibit it.
 
 - Pairing uses PeerJS's free public broker (0.peerjs.com) and a Google STUN server. Both are third-party services with no uptime guarantee. On very strict networks (some offices) a direct connection can fail; the fix is a TURN server, which this app doesn't include.
+- Screen sharing sends exactly what you choose in the picker, at about 15 frames per second, with no audio. Anything visible in the shared window (passwords, messages) is visible on the phone.
 - The phone only shows block outlines and the first 40 characters of each block, not the full laptop screen.
 
 ## Licenses

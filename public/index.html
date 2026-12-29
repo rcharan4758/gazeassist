@@ -48,7 +48,7 @@ body.viewer-mode header,body.viewer-mode main,body.viewer-mode #heat{display:non
     <select id="mode" title="Answer style"><option value="answer">Answer</option><option value="explain">Explain</option><option value="study">Study coach</option></select>
     <label class="tg"><input type="checkbox" id="autoQ"> auto-answer spoken questions</label>
     <label class="tg"><input type="checkbox" id="autoG"> auto-answer on 1.2s look</label>
-    <button id="bHeat">Heatmap</button><button id="bPair">Pair phone</button><button id="bSense">Am I making sense?</button>
+    <button id="bHeat">Heatmap</button><button id="bPair">Pair phone</button><button id="bShare">Share screen to phone</button><button id="bSense">Am I making sense?</button>
     <label class="tg"><input type="checkbox" id="mouseG"> mouse as gaze (try without camera)</label>
     <span class="pill" id="micP"><i class="dot"></i><span>mic off</span></span>
     <span class="pill" id="camP"><i class="dot"></i><span>camera off</span></span>
@@ -79,6 +79,7 @@ body.viewer-mode header,body.viewer-mode main,body.viewer-mode #heat{display:non
   <div class="tiny" id="pst">Starting…</div><div class="tiny" id="pcode" style="margin-top:6px;word-break:break-all"></div>
   <div class="row" style="justify-content:center;margin-top:10px"><button id="pclose">Close</button><button id="pstop">Unpair</button></div></div></div>
 <div id="viewer" style="display:none"><div class="row" style="padding:10px 12px"><b>GazeAssist viewer</b><span id="vstatus" class="tiny"></span></div>
+  <video id="vvideo" playsinline muted autoplay style="display:none;width:calc(100vw - 24px);margin:0 12px 10px;border-radius:10px;border:1px solid var(--line);background:#000" onclick="this.requestFullscreen&&this.requestFullscreen()"></video>
   <div style="display:flex;justify-content:center"><div id="vmap"><canvas id="vtrail"></canvas><div id="vdot"></div></div></div></div>
 <script src="/gaze-logic.js"></script>
 <script src="/sync.js"></script>

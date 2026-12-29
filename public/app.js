@@ -147,7 +147,6 @@
   addEventListener('scroll', pushLayout, true); addEventListener('resize', pushLayout);
   new MutationObserver(pushLayout).observe(document.querySelector('main'), { childList: true, subtree: true });
   function pairUI(st) {
-    $('#pair').style.display = 'flex';
     if (st.svg) $('#pqr').innerHTML = st.svg;
     $('#pst').textContent = st.state === 'connected' ? 'Phone connected. You can close this window.' : st.state === 'error' ? 'Pairing problem: ' + st.message : 'Scan with your phone camera and open the link.';
     $('#pcode').textContent = st.url || '';
@@ -156,7 +155,20 @@
   }
   $('#bPair').onclick = async () => {
     if (link) { $('#pair').style.display = 'flex'; return; }
-    try { link = await GaSync.host({ onStatus: pairUI, getLayout }); } catch (e) { alert('Could not start pairing: ' + e.message); }
+    try { link = await GaSync.host({ onStatus: pairUI, getLayout }); $('#pair').style.display = 'flex'; } catch (e) { alert('Could not start pairing: ' + e.message); }
+  };
+  // ---------- share the laptop screen (no camera needed) ----------
+  async function ensureLink() { if (!link) link = await GaSync.host({ onStatus: pairUI, getLayout }); return link; }
+  $('#bShare').onclick = async () => {
+    if (link && link.sharing()) { link.stopShare(); $('#bShare').textContent = 'Share screen to phone'; $('#bShare').classList.remove('on'); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { alert('This browser cannot share the screen. Use desktop Chrome, Edge or Firefox.'); return; }
+    let st;
+    try { st = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 15 }, audio: false }); } catch (e) { return; }   // user cancelled the picker
+    try { await ensureLink(); } catch (e) { st.getTracks().forEach(t => t.stop()); alert('Could not start pairing: ' + e.message); return; }
+    link.startShare(st);
+    $('#bShare').textContent = 'Stop sharing'; $('#bShare').classList.add('on');
+    st.getVideoTracks()[0].addEventListener('ended', () => { $('#bShare').textContent = 'Share screen to phone'; $('#bShare').classList.remove('on'); });
+    if (!link.connected()) $('#pair').style.display = 'flex';   // show the QR so the phone can join
   };
   $('#pclose').onclick = () => { $('#pair').style.display = 'none'; };
   $('#pstop').onclick = () => { if (link) link.close(); link = null; $('#pair').style.display = 'none'; $('#bPair').classList.remove('on'); };

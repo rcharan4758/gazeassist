@@ -5,6 +5,7 @@ with sync_playwright() as p:
     ctx = b.new_context(viewport={"width": 1280, "height": 800}); errs = []
     lap = ctx.new_page(); lap.on("pageerror", lambda e: errs.append("lap:" + str(e)))
     lap.goto("http://localhost:8765/" + Q)
+    lap.fill("#paste", "What is a thread dump?\n\nTLS certificates expire."); lap.click("#bBlocks")
     lap.click("#bPair"); lap.wait_for_selector("#pqr svg", timeout=15000)
     url = lap.inner_text("#pcode")
     ph = ctx.new_page(); ph.set_viewport_size({"width": 390, "height": 780}); ph.on("pageerror", lambda e: errs.append("phone:" + str(e)))

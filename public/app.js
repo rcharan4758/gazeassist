@@ -320,14 +320,14 @@
   // ---------- share the laptop screen (no camera needed) ----------
   async function ensureLink() { if (!link) link = await GaSync.host({ onStatus: pairUI, getLayout, onChat }); return link; }
   $('#bShare').onclick = async () => {
-    if (link && link.sharing()) { link.stopShare(); $('#bShare').textContent = 'Start screen share'; $('#bShare').classList.remove('on'); return; }
+    if (link && link.sharing()) { link.stopShare(); $('#bShare').textContent = 'Share screen to phone'; $('#bShare').classList.remove('on'); return; }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { alert('This browser cannot share the screen. Use desktop Chrome, Edge or Firefox.'); return; }
     let st;
     try { st = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 15 }, audio: false }); } catch (e) { return; }   // user cancelled the picker
     try { await ensureLink(); } catch (e) { st.getTracks().forEach(t => t.stop()); alert('Could not start pairing: ' + e.message); return; }
     link.startShare(st);
     $('#bShare').textContent = 'Stop sharing'; $('#bShare').classList.add('on');
-    st.getVideoTracks()[0].addEventListener('ended', () => { $('#bShare').textContent = 'Start screen share'; $('#bShare').classList.remove('on'); });
+    st.getVideoTracks()[0].addEventListener('ended', () => { $('#bShare').textContent = 'Share screen to phone'; $('#bShare').classList.remove('on'); });
     // The badge (shown by pairUI as soon as link.id exists) already carries the code; no need to
     // force the full QR dialog open just because sharing started. The person opens it themselves
     // via "Show QR" on the badge, or the "Pair phone" button, if and when they want to view on a phone.
@@ -336,7 +336,7 @@
   $('#pstop').onclick = () => { stopLink(); };
   function stopLink() {
     if (link) link.close(); link = null; $('#pair').style.display = 'none'; $('#badge').style.display = 'none';
-    $('#bPair').classList.remove('on'); $('#bShare').textContent = 'Start screen share'; $('#bShare').classList.remove('on');
+    $('#bPair').classList.remove('on'); $('#bShare').textContent = 'Share screen to phone'; $('#bShare').classList.remove('on');
   }
   $('#badgeShow').onclick = () => { $('#pair').style.display = 'flex'; };
   $('#badgeStop').onclick = () => { stopLink(); };

@@ -1,0 +1,30 @@
+# GazeAssist
+
+A browser PWA: speak a question or look at a block of text, and get a short answer. Built for studying, learning and hands-free use.
+
+- **Listen:** the mic is transcribed live (Chrome/Edge speech recognition). Each sentence becomes a block; questions are tagged.
+- **Look:** WebGazer estimates where you are looking from your webcam. Calibrate by clicking 9 dots 5 times. Resting your gaze on a block for 1.2 s selects it (optional auto-answer).
+- **Answer:** `api/answer.js` is a Vercel function that calls Groq (`GROQ_API_KEY`, optional `GROQ_MODEL`). Modes: Answer, Explain, Study coach. 30 requests per minute per IP.
+
+## Run and test
+
+```bash
+npm test                      # logic + API tests (no network, model stubbed)
+node tests/serve_dev.js       # local server on :8765 with a stubbed model
+```
+
+Deploy: import the repo in Vercel, add the env var `GROQ_API_KEY`, deploy. Camera and mic need https (Vercel provides it) or localhost.
+
+## Honest limits
+
+- Gaze is coarse (roughly which paragraph, not which word), needs good light, and drifts if you move. Recalibrate when it does.
+- A browser cannot see other windows or tabs, so gaze only works on this page's own blocks. Paste material into "Screen notes" to look at it.
+- The mic only hears this device's microphone, not system or call audio.
+- Chrome's speech recognition sends audio to Google; blocks you ask about go to Groq. Nothing is stored by this app.
+- Answers can be wrong. Check anything important.
+- The camera preview and the red "mic listening" pill are always visible by design.
+- Use it where AI help is allowed. Many interviews, exams and proctored tests prohibit it.
+
+## Licenses
+
+WebGazer.js (vendored in `public/vendor`) is GPL-3.0-or-later, so if you distribute this app you must publish its source under a GPL-compatible licence. Keep the repo public, or replace WebGazer with MediaPipe directly.

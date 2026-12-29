@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f1115">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon-192.png">
+<title>GazeAssist: look or speak, get an answer</title>
+<style>
+:root{--bg:#0f1115;--card:#171a21;--line:#262b36;--tx:#e8eaf0;--mu:#9aa3b5;--ac:#6ea8ff;--ok:#4cc38a;--bad:#ef6b6b;--warn:#e5b341}
+*{box-sizing:border-box}html,body{margin:0}body{background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{position:sticky;top:0;z-index:20;background:#12151cf2;backdrop-filter:blur(6px);border-bottom:1px solid var(--line);padding:10px 14px}
+h1{margin:0 0 6px;font-size:18px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button,select{font:inherit;border-radius:8px;border:1px solid var(--line);background:#0f1218;color:var(--tx);padding:7px 12px;cursor:pointer}
+button.pri{background:var(--ac);color:#06101f;border:0;font-weight:600}button.on{border-color:var(--ok);color:var(--ok)}button:disabled{opacity:.5;cursor:default}
+label.tg{display:flex;gap:6px;align-items:center;color:var(--mu);font-size:13px}
+.pill{display:inline-flex;gap:6px;align-items:center;font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);color:var(--mu)}
+.dot{width:8px;height:8px;border-radius:50%;background:#555}.pill.live .dot{background:var(--bad);animation:p 1.2s infinite}.pill.live{color:var(--tx);border-color:#5a2a2a}
+@keyframes p{50%{opacity:.3}}
+main{display:grid;grid-template-columns:1.1fr .9fr;gap:14px;padding:14px;max-width:1200px;margin:0 auto}@media(max-width:860px){main{grid-template-columns:1fr}}
+.col{display:flex;flex-direction:column;gap:12px;min-width:0}h2{font-size:14px;margin:0;color:var(--mu);font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;position:relative;overflow:hidden}
+.block{cursor:pointer;transition:border-color .15s}.block:hover{border-color:#3a4256}.block.gz{border-color:var(--ac)}.block.q::before{content:"question";position:absolute;right:10px;top:8px;font-size:11px;color:var(--warn)}
+.block .bar{position:absolute;left:0;bottom:0;height:3px;background:var(--ac);width:0}
+.block p{margin:0;white-space:pre-wrap}.tiny{font-size:12px;color:var(--mu)}
+textarea{width:100%;min-height:110px;background:#0f1218;color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;resize:vertical}
+.ans{border-left:3px solid var(--ac)}.ans .qq{color:var(--mu);font-size:13px;margin-bottom:6px}.ans .aa{white-space:pre-wrap}.ans.err{border-left-color:var(--bad)}
+.note{background:#1d2230;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px;color:var(--mu)}
+#dot{position:fixed;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;background:#ef6b6b88;border:2px solid #ef6b6b;pointer-events:none;z-index:50;display:none}
+#cal{position:fixed;inset:0;background:#0b0d12f2;z-index:60;display:none}#cal .msg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;color:var(--mu);max-width:420px}
+.cp{position:absolute;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;background:var(--ac);border:0;opacity:.35;color:#06101f;font-weight:700}.cp.done{background:var(--ok);opacity:.9}
+#vid{position:fixed;right:10px;bottom:10px;z-index:30;width:160px;height:120px;border-radius:10px;overflow:hidden;border:1px solid var(--line);display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>GazeAssist <span class="tiny">look at a block or say a question, then get an answer</span></h1>
+  <div class="row">
+    <button id="bMic" class="pri">Start listening</button>
+    <button id="bGaze">Turn on gaze</button>
+    <button id="bCal" disabled>Calibrate</button>
+    <select id="mode" title="Answer style"><option value="answer">Answer</option><option value="explain">Explain</option><option value="study">Study coach</option></select>
+    <label class="tg"><input type="checkbox" id="autoQ"> auto-answer spoken questions</label>
+    <label class="tg"><input type="checkbox" id="autoG"> auto-answer on 1.2s look</label>
+    <span class="pill" id="micP"><i class="dot"></i><span>mic off</span></span>
+    <span class="pill" id="camP"><i class="dot"></i><span>camera off</span></span>
+  </div>
+</header>
+<main>
+  <div class="col">
+    <h2>Transcript (what you say)</h2>
+    <div id="tr" class="col"><div class="note" id="trEmpty">Start listening and speak. Each sentence becomes a block. Tap a block, or look at it, to get an answer.</div></div>
+    <h2>Screen notes (paste text to look at)</h2>
+    <textarea id="paste" placeholder="Paste study material, questions or an article here. Blank lines split it into blocks you can look at."></textarea>
+    <div class="row"><button id="bBlocks">Make blocks</button><button id="bClear">Clear all</button></div>
+    <div id="nb" class="col"></div>
+  </div>
+  <div class="col">
+    <h2>Answers</h2>
+    <div class="note">Gaze only works on the blocks in this page: a browser cannot see other windows or tabs. The mic hears this device's microphone only. Speech recognition in Chrome sends audio to Google; blocks you ask about are sent to Groq. Nothing is stored.</div>
+    <div id="out" class="col"></div>
+  </div>
+</main>
+<div id="dot"></div>
+<div id="cal"><div class="msg" id="calMsg"></div></div>
+<div id="vid"></div>
+<script src="/gaze-logic.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
